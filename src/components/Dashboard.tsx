@@ -15,7 +15,7 @@ import {
   HardDriveDownload,
 } from "lucide-react";
 import { DAY, dayLetter, fmt, fmtF, fmtSigned, relDay, startOfDay, sym, timeOf } from "../lib/format";
-import { totals, useStore, type Txn } from "../lib/store";
+import { PLAN_LABEL, totals, useStore, type Txn } from "../lib/store";
 import { AnimNum, AmountPadLite, Avatar, BarChart, Btn, Sheet, Toast } from "./ui";
 import History from "./History";
 import TxnDetail from "./TxnDetail";
@@ -114,7 +114,7 @@ export default function Dashboard({
           </button>
           {profile?.plan !== "free" && (
             <span className="flex items-center gap-1.5 rounded-full border border-brand/30 bg-brand/10 px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-brand2">
-              <Crown size={11} /> {trial.active ? "Essai" : "Premium"}
+              <Crown size={11} /> {trial.active ? "Essai" : PLAN_LABEL[profile?.plan ?? "free"]}
             </span>
           )}
         </div>

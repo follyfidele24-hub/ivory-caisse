@@ -71,7 +71,7 @@ export const PLANS: PlanDef[] = [
     amount: 50000,
     per: "/ an",
     tag: "2 mois offerts",
-    features: ["Tout l'Essentiel", ...LONG_EXTRAS, "2 mois offerts", "Facture au nom de ta boutique"],
+    features: ["Tout l'Essentiel", ...LONG_EXTRAS, "2 mois offerts"],
     chariowUrl: chariow(CHARIOW_V3.year),
   },
   /* « À vie » retiré du catalogue. Les licences vendues restent valables :
