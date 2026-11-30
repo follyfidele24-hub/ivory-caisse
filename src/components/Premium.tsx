@@ -128,6 +128,14 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
               </h1>
               <p className="mt-2 text-sm text-muted">Paiement par Wave, Orange Money, MTN MoMo ou Moov. Annulation quand tu veux.</p>
 
+              {/* Client « À vie » : sa formule n'est plus au catalogue, aucune carte ne correspond.
+                  Sans ce message il verrait tout comme achetable et pourrait payer deux fois. */}
+              {current === "life" && (
+                <p className="mt-6 rounded-2xl border border-mint/30 bg-mint/10 px-4 py-3 text-sm font-bold text-mint">
+                  Ton accès à vie est actif — tu n'as rien à payer.
+                </p>
+              )}
+
               <div className="mt-7 space-y-3">
                 {PLANS.map((p, i) => {
                   const isCurrent = p.id === current;
