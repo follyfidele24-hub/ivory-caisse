@@ -1,5 +1,10 @@
 # Ivory Caisse — Journal des changements
 
+## Grille finale à 3 cartes
+
+- Découverte 0 F, Essentiel 5 000 F/mois, Essentiel annuel 50 000 F/an (2 mois offerts). « À vie » n'est plus vendu, les licences à vie restent valables.
+- Tant que les produits Chariow de la grille finale n'existent pas, le bouton de paiement ouvre une commande WhatsApp pré-remplie.
+
 ## Hébergement Cloudflare Pages
 
 - Nouvelle adresse : ivory-caisse.pages.dev. Netlify gratuit a coupé le site une fois ses 300 crédits épuisés.
