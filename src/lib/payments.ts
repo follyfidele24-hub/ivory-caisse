@@ -8,7 +8,7 @@ import type { Plan } from "./store";
 import { Capacitor } from "@capacitor/core";
 
 /* Dans l'app Android/iPhone, la page est servie en local : les appels vont au serveur en ligne. */
-const API = Capacitor.isNativePlatform() ? "https://ivory-caisse.netlify.app" : "";
+const API = Capacitor.isNativePlatform() ? "https://ivory-caisse.pages.dev" : "";
 
 const DEVICE_KEY = "ivorycaisse_device";
 const PENDING_KEY = "ivorycaisse_pay_pending";

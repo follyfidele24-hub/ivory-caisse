@@ -1,5 +1,11 @@
 # Ivory Caisse — Journal des changements
 
+## Hébergement Cloudflare Pages
+
+- Nouvelle adresse : ivory-caisse.pages.dev. Netlify gratuit a coupé le site une fois ses 300 crédits épuisés.
+- Fonctions licence, statistiques et paiement portées en Cloudflare Pages Functions (dossier functions/, stockage KV « IVORY_KV »).
+- _redirects et _headers remplacent netlify.toml ; l'APK appelle la nouvelle adresse.
+
 ## 2.10.0 — compteur anonyme, essai de 7 jours
 
 - Essai Premium ramené à 7 jours (carte « Garder » à 3 jours de la fin).

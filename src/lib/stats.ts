@@ -6,7 +6,7 @@ import type { Plan, TrialInfo } from "./store";
  * Jamais de nom, de numéro, de montant ni de donnée commerciale.
  */
 export const APP_VERSION = "2.10.0";
-const API = Capacitor.isNativePlatform() ? "https://ivory-caisse.netlify.app" : "";
+const API = Capacitor.isNativePlatform() ? "https://ivory-caisse.pages.dev" : "";
 const ID_KEY = "ivorycaisse_sid";
 const LAST_KEY = "ivorycaisse_sping";
 const EVERY = 6 * 3600 * 1000;
