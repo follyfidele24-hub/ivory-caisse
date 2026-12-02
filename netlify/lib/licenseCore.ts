@@ -16,11 +16,10 @@ export type LicPlan = "pro" | "year" | "life";
 export const PRODUCTS: Record<string, LicPlan> = {
   prd_ewwwyub0: "pro", // Mensuel 2 000 F, 31 jours
   prd_h95p8e2k: "year", // Annuel 15 000 F, 366 jours
-  prd_8e5bj3vn: "life",
-  /* Grille finale (5 000 F/mois, 50 000 F/an) : ajouter ici les 2 identifiants Chariow neufs,
-     les mêmes que CHARIOW_V3 dans src/lib/plans.ts. Sans eux, les clés achetées sont refusées. */
-  // prd_XXXX: "pro",  // Essentiel 5 000 F, 31 jours
-  // prd_XXXX: "year", // Essentiel annuel 50 000 F, 366 jours // À vie 25 000 F
+  prd_8e5bj3vn: "life", // À vie 25 000 F (dépublié, licences conservées)
+  /* Grille finale */
+  prd_n6f5a29v: "pro", // Essentiel 5 000 F, 31 jours
+  prd_31tyoh2f: "year", // Essentiel annuel 50 000 F, 366 jours
 };
 
 export interface LicEnv {

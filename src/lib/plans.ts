@@ -17,12 +17,12 @@ export interface PlanDef {
 
 export const CHARIOW_STORE = "https://nunovjiz.mychariow.shop";
 
-/* Grille finale : 2 produits Chariow neufs. Renseigner leurs identifiants (prd_…) ici
+/* Grille finale : 2 produits Chariow (créés le 2 décembre 2026). Identifiants aussi présents
    ET dans netlify/lib/licenseCore.ts (PRODUCTS), sinon les clés achetées seront refusées.
    Tant qu'un identifiant est vide, le bouton affiche « Contacte Ivory Gestion sur WhatsApp » (comportement existant). */
 export const CHARIOW_V3 = {
-  pro: "", // Essentiel 5 000 F / mois
-  year: "", // Essentiel annuel 50 000 F / an
+  pro: "prd_n6f5a29v", // Essentiel 5 000 F / mois
+  year: "prd_31tyoh2f", // Essentiel annuel 50 000 F / an
 };
 const chariow = (id: string) => (id ? `${CHARIOW_STORE}/${id}` : undefined);
 
