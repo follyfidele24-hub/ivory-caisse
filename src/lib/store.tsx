@@ -225,10 +225,10 @@ export function expectedCash(txns: Txn[], debts: Debt[], who: string | null, fro
 }
 
 export const PLAN_LABEL: Record<Plan, string> = {
-  free: "Gratuit",
-  pro: "Premium",
-  year: "Premium Annuel",
-  life: "À Vie",
+  free: "Découverte",
+  pro: "Essentiel",
+  year: "Essentiel annuel",
+  life: "À Vie", // plus vendu, licences existantes conservées
 };
 
 export const debtBalance = (d: Debt): number =>

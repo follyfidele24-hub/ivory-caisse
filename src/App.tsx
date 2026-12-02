@@ -76,7 +76,7 @@ function AppShell() {
       setPlan("free");
       /* Un ancien abonné ne reçoit pas l'essai offert aux nouvelles boutiques */
       updateProfile({ premiumUntil: undefined, trialStart: profile.trialStart ?? 1, trialEndSeen: true });
-      showToast({ msg: "Ton Premium a expiré — renouvelle-le quand tu veux", kind: "info" }, 4000);
+      showToast({ msg: "Ton abonnement a expiré — renouvelle-le quand tu veux", kind: "info" }, 4000);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.plan, profile?.premiumUntil]);

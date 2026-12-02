@@ -15,7 +15,7 @@ import {
   HardDriveDownload,
 } from "lucide-react";
 import { DAY, dayLetter, fmt, fmtF, fmtSigned, relDay, startOfDay, sym, timeOf } from "../lib/format";
-import { totals, useStore, type Txn } from "../lib/store";
+import { PLAN_LABEL, totals, useStore, type Txn } from "../lib/store";
 import { AnimNum, AmountPadLite, Avatar, BarChart, Btn, Sheet, Toast } from "./ui";
 import History from "./History";
 import TxnDetail from "./TxnDetail";
@@ -114,7 +114,7 @@ export default function Dashboard({
           </button>
           {profile?.plan !== "free" && (
             <span className="flex items-center gap-1.5 rounded-full border border-brand/30 bg-brand/10 px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-brand2">
-              <Crown size={11} /> {trial.active ? "Essai" : "Premium"}
+              <Crown size={11} /> {trial.active ? "Essai" : PLAN_LABEL[profile?.plan ?? "free"]}
             </span>
           )}
         </div>
@@ -336,7 +336,7 @@ export default function Dashboard({
                 : `Essai Premium offert · ${trial.daysLeft} jours restants`}
             </p>
             <p className="text-xs text-muted">
-              {trial.daysLeft <= 3 ? "Garde tes relances, tes marges et le bilan du mois : 2 000 F/mois" : "Tout est débloqué : crédits illimités, relances, marges, bilan du mois"}
+              {trial.daysLeft <= 3 ? "Garde tes relances, tes marges et le bilan du mois : 5 000 F/mois" : "Tout est débloqué : crédits illimités, relances, marges, bilan du mois"}
             </p>
           </div>
           {trial.daysLeft <= 3 && <span className="shrink-0 rounded-full bg-gradient-to-r from-action to-action2 px-3 py-1.5 text-[11px] font-extrabold text-white">Garder</span>}
@@ -434,7 +434,7 @@ export default function Dashboard({
             <Crown size={17} />
           </div>
           <div className="flex-1">
-            <p className="text-sm font-bold">Passe Premium à 2 000 F/mois</p>
+            <p className="text-sm font-bold">Passe à l'Essentiel à 5 000 F/mois</p>
             <p className="text-xs text-muted">Crédits illimités · Relances WhatsApp · Bilan du mois</p>
           </div>
           <Sparkles size={16} className="shrink-0 text-brand2" />

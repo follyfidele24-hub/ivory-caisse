@@ -17,6 +17,15 @@ export interface PlanDef {
 
 export const CHARIOW_STORE = "https://nunovjiz.mychariow.shop";
 
+/* Grille finale : 2 produits Chariow neufs. Renseigner leurs identifiants (prd_…) ici
+   ET dans netlify/lib/licenseCore.ts (PRODUCTS), sinon les clés achetées seront refusées.
+   Tant qu'un identifiant est vide, le bouton affiche « Contacte Ivory Gestion sur WhatsApp » (comportement existant). */
+export const CHARIOW_V3 = {
+  pro: "", // Essentiel 5 000 F / mois
+  year: "", // Essentiel annuel 50 000 F / an
+};
+const chariow = (id: string) => (id ? `${CHARIOW_STORE}/${id}` : undefined);
+
 /* Uniquement ce que l'app fait vraiment : chaque ligne correspond à un verrou dans le code
    (Debts FREE_LIMIT, History "Tout", Reports "Mois", exports). Le cloud n'apparaît que s'il est branché. */
 const PREMIUM_FEATURES = [
@@ -32,13 +41,13 @@ const PREMIUM_FEATURES = [
   ...(cloudReady ? ["Sauvegarde cloud"] : []),
 ];
 
-/* Annuel et À vie : vérifiés dans Reports (plan "year" | "life") */
+/* Annuel (et À vie, plus vendue) : vérifiés dans Reports (plan "year" | "life") */
 const LONG_EXTRAS = ["Dossier 12 mois pour un prêt (microfinance, banque)"];
 
 export const PLANS: PlanDef[] = [
   {
     id: "free",
-    name: "Gratuit",
+    name: "Découverte",
     price: "0 F",
     amount: 0,
     per: "pour toujours",
@@ -46,34 +55,27 @@ export const PLANS: PlanDef[] = [
   },
   {
     id: "pro",
-    name: "Premium",
-    price: "2 000 F",
-    amount: 2000,
+    name: "Essentiel",
+    price: "5 000 F",
+    amount: 5000,
     per: "/ mois",
     tag: "Recommandé",
     highlight: true,
     features: PREMIUM_FEATURES,
-    chariowUrl: "https://nunovjiz.mychariow.shop/prd_ewwwyub0",
+    chariowUrl: chariow(CHARIOW_V3.pro),
   },
   {
     id: "year",
-    name: "Annuel",
-    price: "15 000 F",
-    amount: 15000,
+    name: "Essentiel annuel",
+    price: "50 000 F",
+    amount: 50000,
     per: "/ an",
-    tag: "Économise 37%",
-    features: ["Tout le Premium", ...LONG_EXTRAS, "Prise en main de 30 min par WhatsApp"],
-    chariowUrl: "https://nunovjiz.mychariow.shop/prd_h95p8e2k",
+    tag: "2 mois offerts",
+    features: ["Tout l'Essentiel", ...LONG_EXTRAS, "2 mois offerts"],
+    chariowUrl: chariow(CHARIOW_V3.year),
   },
-  {
-    id: "life",
-    name: "À Vie",
-    price: "25 000 F",
-    amount: 25000,
-    per: "une seule fois",
-    features: ["Tout le Premium", ...LONG_EXTRAS, "Payé une seule fois", "Mises à jour à vie", "Support prioritaire"],
-    chariowUrl: "https://nunovjiz.mychariow.shop/prd_8e5bj3vn",
-  },
+  /* « À vie » retiré du catalogue. Les licences vendues restent valables :
+     ne pas retirer "life" du type Plan, de Reports ni de la vérification de licence. */
 ];
 
 /** Moyens de paiement mobile money affichés — logos 16:9 dans public/payments/ */

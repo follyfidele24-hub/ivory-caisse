@@ -280,7 +280,7 @@ const FAQ = [
   },
   {
     q: "Comment je paie l'abonnement ?",
-    a: "Depuis l'application : tu choisis ta formule, tu paies sur la page sécurisée de la boutique Ivory Gestion, puis tu colles la clé reçue par e-mail. À partir de 2 000 F par mois, ou 25 000 F une seule fois pour la version à vie.",
+    a: "Depuis l'application : tu choisis ta formule, tu paies sur la page sécurisée de la boutique Ivory Gestion, puis tu colles la clé reçue par e-mail. À partir de 5 000 F par mois, ou 50 000 F à l'année.",
   },
   {
     q: "Que se passe-t-il à la fin de ma licence ?",

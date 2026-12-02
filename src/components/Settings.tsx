@@ -254,7 +254,7 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
           </div>
           <div className="flex-1">
             <p className="text-sm font-bold">Passer Premium</p>
-            <p className="text-xs text-muted">À partir de 2 000 F/mois · Mobile money</p>
+            <p className="text-xs text-muted">5 000 F/mois · Mobile money</p>
           </div>
           <ChevronRight size={17} className="text-brand2" />
         </button>
