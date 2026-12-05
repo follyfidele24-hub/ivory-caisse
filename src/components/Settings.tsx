@@ -3,6 +3,7 @@ import {
   BarChart3,
   ArrowLeft,
   Check,
+  Copy,
   ChevronRight,
   Coins,
   Crown,
@@ -27,7 +28,8 @@ import {
   WifiOff,
 } from "lucide-react";
 import { longDate } from "../lib/format";
-import { backupToCloud, cloudReady, restoreFromCloud } from "../lib/firebase";
+import { backupToCloud, cloudReady, restoreWithMigration } from "../lib/firebase";
+import { generateBackupCode, isStrongCode, normalizeCode, rememberBackupCode, savedBackupCode } from "../lib/backupCode";
 import { currencyByCode } from "../lib/currency";
 import { THEMES } from "../lib/themes";
 import { buildBackup, daysSinceBackup, readBackup, saveBackup, type BackupFile } from "../lib/backup";
@@ -65,6 +67,7 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
   const [name, setName] = useState(profile?.name ?? "");
   const [shop, setShop] = useState(profile?.shop ?? "");
   const [cloudCode, setCloudCode] = useState("");
+  const [myCode, setMyCode] = useState<string | null>(() => savedBackupCode());
   const [cloudBusy, setCloudBusy] = useState<"up" | "down" | null>(null);
 
   const [pinSheet, setPinSheet] = useState<"set" | "off" | null>(null);
@@ -138,8 +141,15 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
     if (cloudBusy) return;
     setCloudBusy("up");
     try {
-      await backupToCloud(cloudCode, { txns, debts, products, sellers, shop: profile?.shop, exportedAt: new Date().toISOString() });
-      showToast("Sauvegarde envoyée dans le cloud");
+      const code = myCode ?? generateBackupCode();
+      await backupToCloud(code, { txns, debts, products, sellers, shop: profile?.shop, exportedAt: new Date().toISOString() });
+      if (!myCode) {
+        rememberBackupCode(code);
+        setMyCode(code);
+        showToast("Sauvegarde faite — note bien ton code");
+      } else {
+        showToast("Sauvegarde envoyée dans le cloud");
+      }
     } catch (e) {
       showToast(e instanceof Error ? e.message : "Sauvegarde impossible");
     } finally {
@@ -147,14 +157,36 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
     }
   };
 
+  const copyCode = async () => {
+    if (!myCode) return;
+    try {
+      await navigator.clipboard.writeText(myCode);
+      showToast("Code copié");
+    } catch {
+      showToast("Copie impossible — note le code à la main");
+    }
+  };
+
   const doRestore = async () => {
     if (cloudBusy) return;
     setCloudBusy("down");
     try {
-      const data = await restoreFromCloud(cloudCode);
+      const { data, newCode } = await restoreWithMigration(cloudCode);
       if (data && Array.isArray(data.txns) && Array.isArray(data.debts)) {
         importAll({ txns: data.txns, debts: data.debts, products: data.products, sellers: data.sellers });
-        showToast("Données restaurées — bienvenue à nouveau");
+        setCloudCode("");
+        if (newCode) {
+          rememberBackupCode(newCode);
+          setMyCode(newCode);
+          showToast("Données restaurées. Ton code a changé, note le nouveau");
+        } else if (isStrongCode(normalizeCode(cloudCode))) {
+          const restored = normalizeCode(cloudCode);
+          rememberBackupCode(restored);
+          setMyCode(restored);
+          showToast("Données restaurées — bienvenue à nouveau");
+        } else {
+          showToast("Données restaurées. Sauvegarde-les à nouveau pour obtenir ton code");
+        }
       } else {
         showToast("Aucune sauvegarde trouvée pour ce code");
       }
@@ -464,7 +496,7 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
           <div className="flex-1">
             <p className="text-sm font-bold">Téléphone perdu ? Rien de perdu.</p>
             <p className="text-xs leading-relaxed text-muted">
-              Choisis un code secret, sauvegarde, et restaure tout sur un nouveau téléphone.
+              Sauvegarde en un geste. Garde ton code : il te rend tout sur un nouveau téléphone.
             </p>
           </div>
         </div>
@@ -478,18 +510,39 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
           </button>
         ) : (
           <div className="mt-4">
-            <input
-              value={cloudCode}
-              onChange={(e) => setCloudCode(e.target.value)}
-              placeholder="Ton code secret (ex : awa-26)"
-              autoCapitalize="none"
-              className="w-full rounded-2xl border border-line bg-panel2 px-4 py-3.5 text-sm font-semibold outline-none transition-colors placeholder:text-fg/25 focus:border-brand/50"
-            />
-            <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-              <Btn variant="mint" onClick={doBackup} disabled={!codeOk || cloudBusy !== null} className={!codeOk ? "opacity-40" : ""}>
-                {cloudBusy === "up" ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
-                Sauvegarder
-              </Btn>
+            {myCode && (
+              <div className="mb-3 rounded-2xl border border-mint/25 bg-mint/10 p-3.5 text-center">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">Ton code de sauvegarde</p>
+                <p data-testid="backup-code" className="mt-1 select-all font-mono text-lg font-extrabold tracking-wider">{myCode}</p>
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
+                  <Btn variant="soft" onClick={copyCode} className="!py-3">
+                    <Copy size={14} /> Copier
+                  </Btn>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(`Mon code de sauvegarde Ivory Caisse : ${myCode}`)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="M'envoyer le code sur WhatsApp"
+                    className="tap btn-press flex items-center justify-center gap-2 rounded-2xl border border-line bg-panel2 px-3 py-3 text-sm font-bold text-cream"
+                  >
+                    <MessageCircle size={14} /> WhatsApp
+                  </a>
+                </div>
+              </div>
+            )}
+            <Btn variant="mint" onClick={doBackup} disabled={cloudBusy !== null} className="w-full">
+              {cloudBusy === "up" ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
+              Sauvegarder
+            </Btn>
+            <div className="mt-2.5 flex gap-2.5">
+              <input
+                value={cloudCode}
+                onChange={(e) => setCloudCode(e.target.value)}
+                placeholder="Code à restaurer"
+                autoCapitalize="none"
+                aria-label="Code de sauvegarde à restaurer"
+                className="min-w-0 flex-1 rounded-2xl border border-line bg-panel2 px-4 py-3.5 text-sm font-semibold outline-none transition-colors placeholder:text-fg/25 focus:border-brand/50"
+              />
               <Btn variant="soft" onClick={doRestore} disabled={!codeOk || cloudBusy !== null} className={!codeOk ? "opacity-40" : ""}>
                 {cloudBusy === "down" ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
                 Restaurer

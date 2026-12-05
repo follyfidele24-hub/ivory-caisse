@@ -37,3 +37,25 @@ export function normalizeCode(input: string): string {
 export function isStrongCode(code: string): boolean {
   return STRONG.test(code);
 }
+
+type KV = Pick<Storage, "getItem" | "setItem">;
+const SAVED_KEY = "ivorycaisse_backup_code";
+const defaultStore = (): KV | null => (typeof localStorage === "undefined" ? null : localStorage);
+
+/** Garde le code sur le téléphone pour le réafficher après un redémarrage. */
+export function rememberBackupCode(code: string, store: KV | null = defaultStore()): void {
+  try {
+    store?.setItem(SAVED_KEY, code);
+  } catch {
+    /* stockage bloqué : le code reste affiché pour cette session */
+  }
+}
+
+export function savedBackupCode(store: KV | null = defaultStore()): string | null {
+  try {
+    const v = store?.getItem(SAVED_KEY) ?? null;
+    return v && isStrongCode(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
