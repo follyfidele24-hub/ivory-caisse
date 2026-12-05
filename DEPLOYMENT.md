@@ -3,6 +3,8 @@
 Application 100 % hors-ligne pour commerçants ivoiriens. Aucune clé n'est
 obligatoire : sans configuration, l'app fonctionne en mode local + démo.
 
+Tests : `npm test` (Vitest).
+
 ---
 
 ## 1. Construire l'application
@@ -17,18 +19,22 @@ Le résultat est dans le dossier **`dist/`** (index.html + dossier `assets/` dé
 
 ---
 
-## 2. Mettre en ligne gratuitement (2 minutes)
+## 2. Mettre en ligne : Cloudflare Pages
 
-**Méthode recommandée : Netlify Drop**
+Production : **https://ivory-caisse.pages.dev**. Netlify gratuit a coupé le site une fois ses
+crédits épuisés ; l'hébergement est passé sur Cloudflare Pages.
 
-1. Va sur https://app.netlify.com/drop
-2. Glisse-dépose le dossier **`dist/`** entier
-3. Tu obtiens une URL du type `https://ivory-caisse.netlify.app`
+- Dépôt GitHub relié : `follyfidele24-hub/ivory-caisse`, **branche de production `ivory-caisse-app`**
+  (Cloudflare → ton projet → Settings → Builds). Chaque push sur cette branche redéploie.
+- Commande de build : `npm run build` · dossier publié : `dist`.
+- Les API (licence, statistiques, paiement) sont des **Pages Functions** dans `functions/`.
+  Elles stockent leurs données dans le namespace KV lié sous le nom **`IVORY_KV`**
+  (Settings → Functions → KV namespace bindings).
+- `public/_redirects` et `public/_headers` remplacent l'ancien `netlify.toml`.
+- L'APK appelle `https://ivory-caisse.pages.dev` (voir `src/lib/payments.ts`).
 
-C'est en ligne, en HTTPS, partout en Côte d'Ivoire et dans le monde.
-
-**Nom de domaine pro (optionnel)** : achète `ivorycaisse.ci` (~15 000 F/an
-sur nic.ci) ou `.com` (~10 €/an) et connecte-le dans Netlify → *Domain settings*.
+**Nom de domaine pro (optionnel)** : achète `ivorycaisse.ci` (~15 000 F/an sur nic.ci) ou un `.com`
+et connecte-le dans Cloudflare → ton projet → *Custom domains*.
 
 ---
 
@@ -48,56 +54,29 @@ Le service worker met l'app en cache : elle s'ouvre ensuite même sans réseau.
 ## 3 bis. Licences Premium via Chariow (mode actuel)
 
 1. Chariow → Paramètres → Développeur → Clés API → **Créer une clé API** (droits licences : lecture + écriture).
-2. Netlify → Project configuration → Environment variables → `CHARIOW_API_KEY` = la clé (secret).
-3. Deploys → Trigger deploy. Vérifie `https://ivory-caisse.netlify.app/api/license/status` → `{"enabled":true}`.
+2. Cloudflare → ton projet → Settings → Variables and Secrets → secret **`CHARIOW_API_KEY`** = la clé.
+3. Redéploie (Deployments → Retry deployment). Vérifie `https://ivory-caisse.pages.dev/api/license/status` → `{"enabled":true}`.
 
-Produits reliés (netlify/lib/licenseCore.ts) : prd_ewwwyub0 (Mensuel), prd_h95p8e2k (Annuel), prd_8e5bj3vn (À vie).
+Produits en vente (`src/lib/plans.ts`) : **`prd_n6f5a29v`** (Essentiel, 5 000 F/mois) et
+**`prd_31tyoh2f`** (Essentiel annuel, 50 000 F/an). Les anciens produits (Mensuel 2 000 F, Annuel 15 000 F,
+À vie) restent reconnus dans `netlify/lib/licenseCore.ts` pour que leurs licences continuent de marcher.
 
-## 4. Activer les paiements réels (CinetPay)
+## 4. Paiement direct (CinetPay) : non branché
 
-CinetPay encaisse Wave, Orange Money, MTN MoMo, Moov Money et carte bancaire.
-Le paiement passe par une **fonction Netlify** (`netlify/functions/pay.mts`) :
-la clé API reste sur le serveur, jamais dans l'app.
-
-1. Crée un compte marchand sur https://www.cinetpay.com et fais valider ton dossier (KYC).
-2. Espace marchand → **Intégration / API** : récupère la **clé API** et le **Site ID**.
-3. Netlify → ton projet → **Project configuration → Environment variables** → ajoute :
-   - `CINETPAY_APIKEY` = ta clé API (coche « Contains secret values »)
-   - `CINETPAY_SITE_ID` = ton Site ID
-4. Netlify → **Deploys → Trigger deploy → Deploy project** (pour prendre les variables en compte).
-5. Vérifie : `https://ivory-caisse.netlify.app/api/pay/status` doit répondre `{"enabled":true}`.
-
-Fonctionnement :
-- `/api/pay/init` crée la transaction (prix fixé côté serveur) et renvoie le lien du guichet CinetPay ;
-- `/api/pay/return` ramène le client dans l'app après paiement ;
-- `/api/pay/notify` reçoit la notification CinetPay et **re-vérifie** le statut auprès de l'API ;
-- `/api/pay/verify` ne valide que si CinetPay répond `ACCEPTED` avec le bon montant en XOF,
-  et seulement pour le téléphone qui a lancé le paiement.
-
-Les transactions sont stockées dans Netlify Blobs (magasin `ivory-payments`).
-Sans les deux variables, le paiement reste fermé et aucun Premium n'est débloqué.
+Le paiement direct n'est pas actif sur Cloudflare (`functions/api/pay/[[path]].ts` répond « fermé »).
+Le Premium s'achète par Chariow, ou par une commande WhatsApp tant qu'un produit Chariow manque.
+L'ancienne intégration CinetPay reste dans `netlify/` comme référence.
 
 ---
 
 ## 5. Sauvegarde cloud Firebase
 
-La version actuelle contient le connecteur technique, mais une mise en production
-doit d'abord ajouter Firebase Authentication (téléphone) ou un backend qui vérifie
-le propriétaire de chaque sauvegarde. N'utilise jamais des règles Firestore
-publiques. Garde ces règles fermées tant que l'authentification n'est pas branchée :
+Le commerçant sauvegarde en un geste : **l'app génère son code** (`IVC-XXXX-XXXX-XXXX`, environ 59 bits
+de hasard, impossible à deviner), le garde sur le téléphone et le propose en copie ou par WhatsApp.
+Sur un nouveau téléphone, il tape ce code et tout revient. Les anciens codes choisis à la main
+se restaurent encore une fois, puis l'app les remplace automatiquement par un code fort.
 
-```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /{document=**} { allow read, write: if false; }
-  }
-}
-```
-
-Après intégration de l'authentification, les règles devront limiter chaque document
-à son propriétaire (`request.auth.uid`). Les clés publiques de configuration Web
-pourront ensuite être placées dans `.env` :
+### Clés (Cloudflare → Variables, au moment du build)
 
 ```bash
 VITE_FIREBASE_API_KEY=...
@@ -106,7 +85,30 @@ VITE_FIREBASE_PROJECT_ID=ivory-caisse
 VITE_FIREBASE_APP_ID=...
 ```
 
-Ne commercialise pas la restauration par simple code avant cette sécurisation.
+Sans ces quatre clés, la carte « Sauvegarde cloud » est masquée dans les Réglages.
+Ne définis **jamais** `VITE_FIRESTORE_EMULATOR` en production : il sert aux tests locaux.
+
+### Publier les règles Firestore (obligatoire)
+
+1. Console Firebase → ton projet → **Firestore Database → Règles**.
+2. Remplace tout par le contenu du fichier **`firestore.rules`** du dépôt.
+3. **Publier**.
+
+Ces règles autorisent la lecture d'une sauvegarde par son code exact, interdisent de lister
+la collection, et n'acceptent l'écriture que sous un code fort avec les champs attendus.
+
+**Limite connue :** sans compte, le code est le seul secret. Un ancien code faible reste devinable tant
+que son propriétaire ne l'a pas restauré. La vraie protection (comptes propriétaire et employés)
+arrive avec la boutique connectée.
+
+### Tester en local avec l'émulateur
+
+```bash
+npx firebase-tools emulators:start --only firestore --project demo-ivory   # charge firestore.rules
+VITE_FIREBASE_API_KEY=demo VITE_FIREBASE_AUTH_DOMAIN=demo-ivory.firebaseapp.com \
+VITE_FIREBASE_PROJECT_ID=demo-ivory VITE_FIREBASE_APP_ID=1:1:web:1 \
+VITE_FIRESTORE_EMULATOR=127.0.0.1:8080 npm run dev
+```
 
 ---
 
@@ -119,7 +121,7 @@ Ne commercialise pas la restauration par simple code avant cette sécurisation.
 4. Crée l'application, téléverse le `.aab`, remplis la fiche
    (captures d'écran, description FR, catégorie *Finance*)
 5. Politique de confidentialité requise : tu peux héberger une page simple
-   sur ton site Netlify
+   sur ton site (déjà en ligne : `/privacy.html`)
 
 Délai de validation : généralement 2 à 5 jours.
 
@@ -136,11 +138,11 @@ Délai de validation : généralement 2 à 5 jours.
 ## 8. Check-list de lancement
 
 - [ ] `npm run build` passe sans erreur
-- [ ] Dossier `dist/` déployé sur Netlify
+- [ ] Déployé sur Cloudflare Pages depuis la branche `ivory-caisse-app`
 - [ ] Installation PWA testée sur un vrai téléphone Android
 - [ ] Ouverture hors-ligne vérifiée (mode avion)
-- [ ] Clés CinetPay en place et paiement test de 100 F effectué
-- [ ] Firebase configuré + sauvegarde/restauration testée avec un code
+- [ ] `CHARIOW_API_KEY` en place, `/api/license/status` → `{"enabled":true}`
+- [ ] Firebase configuré, `firestore.rules` publiées, sauvegarde/restauration testée avec un code fort
 - [ ] Compte WhatsApp Business "Ivory Caisse" créé pour le support
 
 Bon lancement !
