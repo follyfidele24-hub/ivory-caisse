@@ -74,7 +74,8 @@ L'ancienne intégration CinetPay reste dans `netlify/` comme référence.
 Le commerçant sauvegarde en un geste : **l'app génère son code** (`IVC-XXXX-XXXX-XXXX`, environ 59 bits
 de hasard, impossible à deviner), le garde sur le téléphone et le propose en copie ou par WhatsApp.
 Sur un nouveau téléphone, il tape ce code et tout revient. Les anciens codes choisis à la main
-se restaurent encore une fois, puis l'app les remplace automatiquement par un code fort.
+se restaurent toujours ; à la restauration, l'app recopie les données sous un code fort et l'affiche.
+Une caisse vide ne peut pas écraser une sauvegarde, et « Tout réinitialiser » oublie le code du téléphone.
 
 ### Clés (Cloudflare → Variables, au moment du build)
 
@@ -95,10 +96,12 @@ Ne définis **jamais** `VITE_FIRESTORE_EMULATOR` en production : il sert aux tes
 3. **Publier**.
 
 Ces règles autorisent la lecture d'une sauvegarde par son code exact, interdisent de lister
-la collection, et n'acceptent l'écriture que sous un code fort avec les champs attendus.
+la collection, n'acceptent l'écriture que sous un code fort avec les champs attendus, et
+**interdisent toute suppression** (personne ne peut effacer la sauvegarde d'un autre).
 
-**Limite connue :** sans compte, le code est le seul secret. Un ancien code faible reste devinable tant
-que son propriétaire ne l'a pas restauré. La vraie protection (comptes propriétaire et employés)
+**Limites connues :** sans compte, le code est le seul secret. Les documents des anciens codes faibles
+restent en place (ils ne sont plus mis à jour) et restent lisibles par qui devinerait le code. Deux téléphones
+qui restaurent le même code partagent un seul emplacement : la dernière sauvegarde gagne. La vraie protection (comptes propriétaire et employés)
 arrive avec la boutique connectée.
 
 ### Tester en local avec l'émulateur

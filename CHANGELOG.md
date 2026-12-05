@@ -4,8 +4,9 @@
 
 - La caisse ne casse plus quand le serveur répond en erreur : on garde la dernière version saine, en ligne comme en mode avion.
 - Sauvegarde cloud : l'app génère un code fort (IVC-XXXX-XXXX-XXXX) à copier ou à s'envoyer sur WhatsApp. Fini les codes devinables.
-- Les anciens codes se restaurent encore, puis passent automatiquement à un code fort.
-- Règles Firestore livrées dans `firestore.rules` (lecture par code exact, liste interdite).
+- Les anciens codes se restaurent toujours ; l'app recopie les données sous un code fort. Une restauration aboutit même si le réseau coupe pendant la copie.
+- Une caisse vide ne peut plus écraser une sauvegarde ; « Tout réinitialiser » oublie le code du téléphone.
+- Règles Firestore livrées dans `firestore.rules` (lecture par code exact, liste et suppression interdites).
 - Guide de déploiement à jour pour Cloudflare Pages et la grille Chariow actuelle. Tests automatiques : `npm test`.
 
 ## Grille finale à 3 cartes

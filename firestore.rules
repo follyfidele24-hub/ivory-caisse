@@ -9,9 +9,9 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if code.matches('^IVC-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$')
         && request.resource.data.keys().hasOnly(['txns', 'debts', 'products', 'sellers', 'shop', 'exportedAt']);
-      // Suppression ouverte : nécessaire pour retirer l'ancien code après migration.
-      // Qui connaît un code peut déjà le lire ; à durcir avec les comptes (étape 2).
-      allow delete: if true;
+      // Suppression interdite : sans compte, on ne peut pas prouver qui supprime.
+      // Un intrus qui devinerait un ancien code pourrait sinon effacer la seule copie d'un commerçant.
+      allow delete: if false;
     }
   }
 }

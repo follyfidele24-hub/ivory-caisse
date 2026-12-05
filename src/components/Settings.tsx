@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { longDate } from "../lib/format";
 import { backupToCloud, cloudReady, restoreWithMigration } from "../lib/firebase";
-import { generateBackupCode, isStrongCode, normalizeCode, rememberBackupCode, savedBackupCode } from "../lib/backupCode";
+import { forgetBackupCode, generateBackupCode, isEmptyBackup, isStrongCode, normalizeCode, rememberBackupCode, savedBackupCode } from "../lib/backupCode";
 import { currencyByCode } from "../lib/currency";
 import { THEMES } from "../lib/themes";
 import { buildBackup, daysSinceBackup, readBackup, saveBackup, type BackupFile } from "../lib/backup";
@@ -139,6 +139,10 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
 
   const doBackup = async () => {
     if (cloudBusy) return;
+    if (isEmptyBackup({ txns, debts, products })) {
+      showToast("Ta caisse est vide : rien à sauvegarder");
+      return;
+    }
     setCloudBusy("up");
     try {
       const code = myCode ?? generateBackupCode();
@@ -146,7 +150,7 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
       if (!myCode) {
         rememberBackupCode(code);
         setMyCode(code);
-        showToast("Sauvegarde faite — note bien ton code");
+        showToast("Sauvegarde faite. Garde ce code : un ancien code ne sera plus mis à jour");
       } else {
         showToast("Sauvegarde envoyée dans le cloud");
       }
@@ -809,6 +813,8 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
             variant="danger"
             onClick={() => {
               resetAll();
+              forgetBackupCode();
+              setMyCode(null);
               setResetOpen(false);
             }}
           >

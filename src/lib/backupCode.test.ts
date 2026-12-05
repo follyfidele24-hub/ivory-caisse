@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { generateBackupCode, isStrongCode, normalizeCode, rememberBackupCode, savedBackupCode } from "./backupCode";
+import { forgetBackupCode, generateBackupCode, isEmptyBackup, isStrongCode, normalizeCode, rememberBackupCode, savedBackupCode } from "./backupCode";
 
 const STRONG = /^IVC-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/;
 
@@ -46,9 +46,27 @@ describe("code mémorisé sur le téléphone", () => {
     expect(savedBackupCode(s)).toBeNull();
   });
 
+  test("tout réinitialiser oublie le code du téléphone", () => {
+    const s = mem();
+    rememberBackupCode("IVC-7KQ2-M9XA-P4TD", s);
+    forgetBackupCode(s);
+    expect(savedBackupCode(s)).toBeNull();
+  });
+
   test("stockage indisponible : pas de plantage", () => {
     const broken = { getItem: () => { throw new Error("bloqué"); }, setItem: () => { throw new Error("bloqué"); }, removeItem: () => {} };
     expect(() => rememberBackupCode("IVC-7KQ2-M9XA-P4TD", broken)).not.toThrow();
     expect(savedBackupCode(broken)).toBeNull();
+  });
+});
+
+describe("sauvegarde vide", () => {
+  test("une caisse sans vente, crédit ni produit ne doit pas écraser le cloud", () => {
+    expect(isEmptyBackup({ txns: [], debts: [], products: [] })).toBe(true);
+    expect(isEmptyBackup({ txns: [], debts: [] })).toBe(true);
+  });
+  test("une seule donnée suffit pour sauvegarder", () => {
+    expect(isEmptyBackup({ txns: [], debts: [], products: [{ id: "p" }] })).toBe(false);
+    expect(isEmptyBackup({ txns: [{ id: "t" }], debts: [] })).toBe(false);
   });
 });

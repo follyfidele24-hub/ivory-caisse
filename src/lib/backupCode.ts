@@ -59,3 +59,17 @@ export function savedBackupCode(store: KV | null = defaultStore()): string | nul
     return null;
   }
 }
+
+/** « Tout réinitialiser » : le code ne doit pas suivre le téléphone chez un autre utilisateur. */
+export function forgetBackupCode(store: Pick<Storage, "removeItem"> | null = defaultStore() as Storage | null): void {
+  try {
+    store?.removeItem(SAVED_KEY);
+  } catch {
+    /* rien à faire */
+  }
+}
+
+/** Une caisse vide ne doit jamais écraser la seule copie cloud (après « Repartir à zéro », par exemple). */
+export function isEmptyBackup(p: { txns: unknown[]; debts: unknown[]; products?: unknown[] }): boolean {
+  return p.txns.length === 0 && p.debts.length === 0 && (p.products?.length ?? 0) === 0;
+}
