@@ -1,6 +1,6 @@
 """Boutique connectée et abonnement : à l'expiration (+3 jours), la synchro se met en pause sans rien perdre,
 puis tout repart au renouvellement. Mêmes prérequis que boutique_connectee.py (émulateurs + build sur 4175)."""
-import json, sys, time
+import json, sys, time, urllib.request
 from playwright.sync_api import sync_playwright
 URL = "http://127.0.0.1:4175/"
 now = int(time.time() * 1000)
@@ -56,8 +56,16 @@ with sync_playwright() as p:
         time.sleep(0.5)
     check("Awa reçoit la boutique", wait_until(lambda: any(x["name"] == "Jean slim" for x in ls(sp).get("products", []))))
 
-    # 1. Le Premium du patron est fini depuis 5 jours : pause partout
-    set_profile(op, plan="free", premiumUntil=None, trialStart=now - 40*DAY, trialEndSeen=True)
+    # 1. Le Premium du patron est fini depuis 5 jours : pause partout.
+    #    Le temps qui passe est simulé : la date publiée sur la fiche boutique est dans le passé,
+    #    et l'app du patron est repassée en gratuit en gardant cette date de fin.
+    ended = now - 5*DAY
+    shop_id = json.loads(op.evaluate("localStorage.getItem('ivorycaisse_shop')"))["shopId"]
+    req = urllib.request.Request(f"http://127.0.0.1:8080/v1/projects/demo-ivory/databases/(default)/documents/shops/{shop_id}?updateMask.fieldPaths=premiumUntil",
+        data=json.dumps({"fields": {"premiumUntil": {"integerValue": str(ended)}}}).encode(), method="PATCH",
+        headers={"Content-Type": "application/json", "Authorization": "Bearer owner"})
+    urllib.request.urlopen(req)
+    set_profile(op, plan="free", premiumUntil=None, premiumEndedAt=ended, trialStart=now - 40*DAY, trialEndSeen=True)
     check("patron : boutique en pause", wait_until(lambda: "pause" in op.get_by_test_id("sync-badge").inner_text().lower(), 20))
     check("Awa : synchro en pause, message clair", wait_until(lambda: "ventes restent ici" in sp.get_by_test_id("sync-badge").inner_text(), 20))
     sp.screenshot(path="/tmp/abo_awa_pause.png")

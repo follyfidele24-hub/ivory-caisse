@@ -7,7 +7,9 @@
 - **Rappel 3 jours avant la fin** d'un abonnement payé (pas de renouvellement automatique).
 - **Boutique connectée** : l'abonnement du patron vaut pour toute l'équipe. 3 jours après la fin, la synchro se met en pause ; les vendeurs encaissent toujours, tout reste en file et repart au renouvellement.
 - Correction : au redémarrage, la boutique connectée attend la session restaurée avant de lire (sinon refus et attente de 30 s).
-- Tests : 62 unitaires (dont 13 sur le paiement serveur), 33 règles, parcours navigateur : paiement (5), abonnement de la boutique (14), boutique connectée (21).
+- Fiabilité du paiement (après relecture indépendante) : licence retrouvée même au-delà de la 1re page, une licence par paiement (même client qui paie deux fois), vente « abandonnée » revérifiée (confirmation tardive), paiement en attente jamais oublié (carte « Vérifier / WhatsApp » avec référence), retour dans un autre navigateur expliqué au lieu de « non abouti », 8 demandes de paiement par heure au plus par adresse et par téléphone.
+- Renouveler la même formule dans les 3 derniers jours ; grâce de 3 jours aussi après un abonnement payé ; plusieurs appareils du patron ne se contredisent plus ; file d'envoi compactée pendant une pause ; alerte si la mémoire du téléphone est pleine.
+- Tests : 70 unitaires (dont 17 sur le paiement serveur), 34 règles, parcours navigateur : paiement (9), abonnement de la boutique (13), boutique connectée (21).
 
 ## 2.12.0 — boutique connectée
 

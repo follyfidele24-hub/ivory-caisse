@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { DEFAULT_RULES, type Debt, type Product, type Txn } from "../store";
-import { applyRemote, applyStock, diffState, itemKey, stockTotals, type Item, type SyncSlice } from "./engine";
+import { applyRemote, applyStock, compactOutbox, diffState, itemKey, stockTotals, type Item, type SyncSlice } from "./engine";
 
 const base = (): SyncSlice => ({
   txns: [], products: [], debts: [], journal: [], closures: [], staff: [], rules: DEFAULT_RULES, sellers: [],
@@ -243,5 +243,19 @@ describe("fusion entre téléphones", () => {
     const r = applyRemote(base(), items, new Set(), []);
     expect(r.state.txns).toHaveLength(5000);
     expect(performance.now() - t0).toBeLessThan(150);
+  });
+});
+
+describe("file d'envoi compacte (boutique en pause)", () => {
+  test("une fiche modifiée 3 fois ne garde que sa dernière version ; variations et journal tous gardés", () => {
+    const out = compactOutbox([
+      { kind: "txn", id: "t1", v: { a: 1 }, u: 1 },
+      { kind: "stock", id: "mv-a", v: { pid: "p", d: -1 }, u: 1 },
+      { kind: "txn", id: "t1", v: { a: 2 }, u: 2 },
+      { kind: "journal", id: "j1", v: {}, u: 2 },
+      { kind: "stock", id: "mv-b", v: { pid: "p", d: -1 }, u: 3 },
+      { kind: "txn", id: "t1", v: null, u: 3, del: true },
+    ]);
+    expect(out.map((i) => `${i.kind}~${i.id}${i.del ? "!" : ""}`)).toEqual(["stock~mv-a", "journal~j1", "stock~mv-b", "txn~t1!"]);
   });
 });

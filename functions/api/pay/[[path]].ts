@@ -1,4 +1,4 @@
-import { checkoutEnabled, initCheckout, verifyCheckout, type CheckoutEnv, type CheckoutKV, type CheckoutRecord } from "../../../netlify/lib/checkoutCore.ts";
+import { checkoutEnabled, initCheckout, rateLimited, verifyCheckout, type CheckoutEnv, type CheckoutKV } from "../../../netlify/lib/checkoutCore.ts";
 import type { LicKV, LicRecord } from "../../../netlify/lib/licenseCore.ts";
 import { CORS, json, type Ctx } from "../../_lib.ts";
 
@@ -19,7 +19,7 @@ export const onRequest = async ({ request, env }: Ctx) => {
     origin: env.PUBLIC_ORIGIN || "https://ivory-caisse.pages.dev",
   };
   const kv: CheckoutKV = {
-    get: async (k) => ((await env.IVORY_KV.get(`pay/${k}`, "json")) as CheckoutRecord | null) ?? null,
+    get: async (k) => (await env.IVORY_KV.get(`pay/${k}`, "json")) ?? null,
     set: async (k, v) => env.IVORY_KV.put(`pay/${k}`, JSON.stringify(v)),
   };
   const licKv: LicKV = {
@@ -30,6 +30,12 @@ export const onRequest = async ({ request, env }: Ctx) => {
     if (route === "status" && request.method === "GET") return json(200, { enabled: checkoutEnabled(E) });
     if ((route === "init" || route === "verify") && request.method === "POST") {
       const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      if (route === "init") {
+        // Chaque demande crée une vente Chariow : 8 par heure au plus, par adresse IP et par téléphone
+        const ip = request.headers.get("CF-Connecting-IP") ?? "inconnue";
+        if ((await rateLimited(kv, `ip:${ip}`, 8)) || (await rateLimited(kv, `dev:${String(b.device ?? "")}`, 8)))
+          return json(429, { ok: false, code: "busy", error: "Trop de tentatives de paiement. Réessaie dans une heure ou écris-nous sur WhatsApp." });
+      }
       const r = route === "init" ? await initCheckout(E, kv, fetch, b) : await verifyCheckout(E, kv, licKv, fetch, b);
       return json(r.status, r.body);
     }

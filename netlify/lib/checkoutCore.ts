@@ -44,9 +44,10 @@ export interface CheckoutRecord {
   until?: number | null;
 }
 
+/** Stockage clé → valeur (transactions, licences déjà attribuées, compteurs de demandes). */
 export interface CheckoutKV {
-  get(tx: string): Promise<CheckoutRecord | null>;
-  set(tx: string, rec: CheckoutRecord): Promise<void>;
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
 }
 
 type Res<T> = { status: 200; body: T } | { status: number; body: { ok: false; error: string; code: string } };
@@ -79,11 +80,20 @@ function splitName(name: unknown): { first: string; last: string } {
   return { first, last };
 }
 
-function fallbackEmail(env: CheckoutEnv, device: string): string | null {
+/** Une adresse par paiement : chaque paiement a son propre client Chariow, donc une seule licence possible. */
+function fallbackEmail(env: CheckoutEnv, tx: string): string | null {
   const f = env.fallbackEmail?.trim().toLowerCase();
   if (!f || !EMAIL_RE.test(f)) return null;
   const [user, domain] = f.split("@");
-  return `${user}+caisse-${device.slice(0, 12).toLowerCase()}@${domain}`;
+  return `${user}+${tx}@${domain}`;
+}
+
+/** Limite simple par fenêtre d'une heure (compteur en KV, approximatif mais suffisant contre les abus). */
+export async function rateLimited(kv: CheckoutKV, id: string, max: number, now = Date.now()): Promise<boolean> {
+  const k = `rl:${id}:${Math.floor(now / 3600_000)}`;
+  const n = Number((await kv.get(k)) ?? 0) + 1;
+  await kv.set(k, n);
+  return n > max;
 }
 
 const newTx = () => {
@@ -103,20 +113,20 @@ export async function initCheckout(
 ): Promise<Res<{ ok: true; tx: string; url: string }>> {
   if (!checkoutEnabled(env)) return fail(503, "disabled", "Le paiement en ligne n'est pas encore ouvert");
   const plan = input.plan as CheckoutPlan;
-  if (!(plan in PLAN_PRODUCT)) return fail(400, "plan", "Formule inconnue");
+  if (typeof plan !== "string" || !Object.prototype.hasOwnProperty.call(PLAN_PRODUCT, plan)) return fail(400, "plan", "Formule inconnue");
   if (!isDevice(input.device)) return fail(400, "device", "Appareil non reconnu");
   const phone = normPhoneCI(input.phone);
   if (!phone) return fail(400, "phone", "Numéro de téléphone invalide : 10 chiffres, par exemple 07 59 26 09 53");
+  const tx = newTx();
   let email: string | null;
   if (typeof input.email === "string" && input.email.trim()) {
     email = input.email.trim().toLowerCase();
     if (!EMAIL_RE.test(email)) return fail(400, "email", "Adresse e-mail invalide (tu peux laisser vide)");
   } else {
-    email = fallbackEmail(env, input.device);
+    email = fallbackEmail(env, tx);
     if (!email) return fail(400, "email", "Indique ton adresse e-mail pour recevoir ton reçu");
   }
   const { first, last } = splitName(input.name);
-  const tx = newTx();
 
   const res = await fetchFn(`${env.apiBase}/v1/checkout`, {
     method: "POST",
@@ -175,35 +185,53 @@ export async function verifyCheckout(
 ): Promise<Res<VerifyBody>> {
   if (!checkoutEnabled(env)) return fail(503, "disabled", "Vérification indisponible");
   if (typeof input.tx !== "string" || !/^[a-z0-9]{6,40}$/.test(input.tx)) return fail(404, "tx", "Paiement introuvable");
-  const rec = await kv.get(input.tx);
+  const rec = (await kv.get(input.tx)) as CheckoutRecord | null;
   if (!rec) return fail(404, "tx", "Paiement introuvable");
   if (rec.device !== input.device) return fail(403, "device", "Ce paiement a été lancé depuis un autre téléphone");
   if (rec.status === "paid" && rec.key) return { status: 200, body: { status: "paid", plan: rec.plan, until: rec.until ?? null, key: rec.key } };
-  if (rec.status === "refused") return { status: 200, body: { status: "refused" } };
+  // Un refus n'est jamais définitif : Chariow peut rouvrir une vente abandonnée si le paiement est confirmé tard
 
   // 1. La vente est-elle payée ?
   const s = await fetchFn(`${env.apiBase}/v1/sales/${encodeURIComponent(rec.saleId)}`, { method: "GET", headers: headers(env) });
   if (!s.ok) return fail(502, "upstream", "Le service de paiement ne répond pas. On réessaiera.");
   const sale = ((await s.json().catch(() => ({}))) as { data?: { status?: string } }).data ?? {};
   const st = sale.status ?? "";
-  if (st === "failed" || st === "abandoned") {
-    await kv.set(rec.tx, { ...rec, status: "refused" });
-    return { status: 200, body: { status: "refused" } };
-  }
+  if (st === "failed" || st === "abandoned") return { status: 200, body: { status: "refused" } };
   if (st !== "completed" && st !== "settled") return { status: 200, body: { status: "pending" } };
 
-  // 2. Retrouver la licence générée pour ce client et ce produit, après le lancement du paiement
+  // 2. Retrouver la licence générée pour ce client et ce produit, après le lancement du paiement.
+  //    Liste triée de la plus récente à la plus ancienne : on suit les pages jusqu'à dépasser la date du paiement.
   const product = PLAN_PRODUCT[rec.plan];
-  const l = await fetchFn(`${env.apiBase}/v1/licenses?product_id=${product}&per_page=50`, { method: "GET", headers: headers(env) });
-  if (!l.ok) return fail(502, "upstream", "Le service de paiement ne répond pas. On réessaiera.");
-  const list = ((await l.json().catch(() => ({}))) as { data?: ChariowLicenseListItem[] }).data ?? [];
   const since = rec.created - 5 * 60_000;
-  const mine = list
+  const candidates: ChariowLicenseListItem[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 10; page++) {
+    const q = `product_id=${product}&per_page=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const l = await fetchFn(`${env.apiBase}/v1/licenses?${q}`, { method: "GET", headers: headers(env) });
+    if (!l.ok) return fail(502, "upstream", "Le service de paiement ne répond pas. On réessaiera.");
+    const b = (await l.json().catch(() => ({}))) as { data?: ChariowLicenseListItem[]; pagination?: { next_cursor?: string | null } };
+    const items = b.data ?? [];
+    candidates.push(...items);
+    const oldest = items.length ? Date.parse(items[items.length - 1].created_at ?? "") : NaN;
+    cursor = b.pagination?.next_cursor ?? null;
+    if (!cursor || (Number.isFinite(oldest) && oldest < since)) break;
+  }
+  const mine = candidates
     .filter((x) => x.customer?.id === rec.customerId && x.product?.id === product && x.license?.key)
     .filter((x) => !x.created_at || Date.parse(x.created_at) >= since)
-    .sort((a, b) => Date.parse(b.created_at ?? "0") - Date.parse(a.created_at ?? "0"));
-  const key = mine[0]?.license?.key;
+    .sort((a, b) => Date.parse(a.created_at ?? "0") - Date.parse(b.created_at ?? "0"));
+  // Même client, plusieurs paiements : chaque licence n'est attribuée qu'à un seul paiement
+  let key: string | undefined;
+  for (const x of mine) {
+    const k = x.license!.key!;
+    const owner = await kv.get(`claim:${k}`);
+    if (!owner || owner === rec.tx) {
+      key = k;
+      break;
+    }
+  }
   if (!key) return { status: 200, body: { status: "pending" } }; // licence pas encore générée
+  await kv.set(`claim:${key}`, rec.tx);
 
   // 3. Activer sur cet appareil (même logique que « J'ai une clé »)
   const licEnv: LicEnv = { apiKey: env.apiKey, apiBase: env.apiBase };

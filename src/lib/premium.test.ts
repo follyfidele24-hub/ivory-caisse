@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { TRIAL_DAYS, trialInfo, type Debt, type Profile, type Txn } from "./store";
-import { GRACE_DAYS, renewalInfo, shopSyncAllowed, shopUntilFor, trialRecap } from "./premium";
+import { GRACE_DAYS, laterUntil, renewalInfo, renewable, shopSyncAllowed, shopUntilFor, trialRecap } from "./premium";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-06T12:00:00Z");
@@ -41,12 +41,34 @@ describe("rappel avant la fin d'un abonnement payé", () => {
   });
 });
 
+describe("renouveler la même formule", () => {
+  test("possible dans les 3 derniers jours, ou après la fin", () => {
+    expect(renewable(prof({ plan: "pro", premiumUntil: NOW + 2 * DAY }), NOW)).toBe(true);
+    expect(renewable(prof({ plan: "pro", premiumUntil: NOW + 20 * DAY }), NOW)).toBe(false);
+    expect(renewable(prof({ plan: "life", premiumUntil: null }), NOW)).toBe(false);
+  });
+});
+
 describe("Premium de la boutique connectée", () => {
   test("date de fin partagée par le patron", () => {
     expect(shopUntilFor(prof({ plan: "pro", premiumUntil: NOW + 5 * DAY }), NOW)).toBe(NOW + 5 * DAY);
     expect(shopUntilFor(prof({ plan: "life", premiumUntil: null }), NOW)).toBeNull();
     expect(shopUntilFor(prof({ plan: "free", trialStart: NOW - DAY }), NOW)).toBe(NOW - DAY + TRIAL_DAYS * DAY);
-    expect(shopUntilFor(prof({ plan: "free", trialStart: NOW - 30 * DAY }), NOW)).toBe(0);
+    expect(shopUntilFor(prof({ plan: "free", trialStart: NOW - 30 * DAY }), NOW)).toBe(NOW - 30 * DAY + TRIAL_DAYS * DAY);
+    expect(shopUntilFor(prof({ plan: "free" }), NOW)).toBe(0);
+  });
+  test("abonnement payé terminé hier : la date de fin est gardée, la grâce de 3 jours s'applique", () => {
+    const p = prof({ plan: "free", trialStart: NOW - 60 * DAY, premiumEndedAt: NOW - DAY });
+    expect(shopUntilFor(p, NOW)).toBe(NOW - DAY);
+    expect(shopSyncAllowed(shopUntilFor(p, NOW), NOW)).toBe(true);
+  });
+  test("deux appareils du patron : seule une date plus favorable remplace la date publiée (pas de ping-pong)", () => {
+    expect(laterUntil(NOW + 5 * DAY, NOW + 2 * DAY)).toBe(true);
+    expect(laterUntil(NOW + 2 * DAY, NOW + 5 * DAY)).toBe(false);
+    expect(laterUntil(null, NOW + 5 * DAY)).toBe(true);
+    expect(laterUntil(NOW + 5 * DAY, null)).toBe(false);
+    expect(laterUntil(0, undefined)).toBe(true);
+    expect(laterUntil(NOW, NOW)).toBe(false);
   });
   test("synchro active jusqu'à 3 jours après la fin, puis en pause", () => {
     expect(GRACE_DAYS).toBe(3);

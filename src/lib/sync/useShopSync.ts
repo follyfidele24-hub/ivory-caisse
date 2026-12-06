@@ -10,7 +10,7 @@
  * Sans boutique connectée, rien ne se passe et Firebase n'est pas chargé.
  */
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { applyRemote, applyStock, diffState, itemKey, stockTotals, type Item, type SyncSlice } from "./engine";
+import { applyRemote, applyStock, compactOutbox, diffState, itemKey, stockTotals, type Item, type SyncSlice } from "./engine";
 import { loadLink, saveLink, type ShopLink } from "./link";
 import { listenItems, watchShop, writeItem, type SyncStatus } from "./shop";
 import { shopSyncAllowed } from "../premium";
@@ -96,7 +96,7 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
       const items = diffState(pick(s), pick(n), now, l.uid, sd);
       if (!items.length) return n;
       const cur = n.sync ?? { outbox: [], orphans: [] };
-      return { ...n, sync: { ...cur, outbox: [...cur.outbox, ...items] } };
+      return { ...n, sync: { ...cur, outbox: compactOutbox([...cur.outbox, ...items]) } };
     });
   };
 

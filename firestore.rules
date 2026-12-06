@@ -36,7 +36,8 @@ service cloud.firestore {
       allow get: if ownShopId(s) || canUse(s);
       allow list: if false;
       allow create: if ownShopId(s) && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.keys().hasOnly(['name', 'currency', 'ownerUid', 'created', 'premiumUntil']);
+        && request.resource.data.keys().hasOnly(['name', 'currency', 'ownerUid', 'created', 'premiumUntil'])
+        && (!('premiumUntil' in request.resource.data) || request.resource.data.premiumUntil == null || request.resource.data.premiumUntil is number);
       // premiumUntil : date de fin du Premium du patron (null = sans fin), lue par les téléphones vendeurs.
       // Écrite par l'app du patron : non vérifiée par le serveur (limite connue, voir DEPLOYMENT.md).
       allow update: if isOwner(s) && request.resource.data.ownerUid == resource.data.ownerUid

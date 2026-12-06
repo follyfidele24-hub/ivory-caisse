@@ -70,8 +70,9 @@ retrouve la licence générée et l'active sur son téléphone. Plus de clé à 
    **licenses.write** (sinon le paiement répond 403).
 2. Cloudflare → Variables and Secrets :
    - `CHARIOW_API_KEY` (déjà en place) ;
-   - `CHECKOUT_FALLBACK_EMAIL` = ton adresse (ex. `follyfidele24@gmail.com`). Quand le commerçant ne donne pas d'e-mail,
-     le reçu Chariow part à `ton.adresse+caisse-<appareil>@…` : tu le reçois, et chaque téléphone reste un client distinct.
+   - `CHECKOUT_FALLBACK_EMAIL` = ton adresse Gmail (ex. `ton.nom@gmail.com`). Quand le commerçant ne donne pas d'e-mail,
+     le reçu Chariow part à `ton.nom+<référence du paiement>@gmail.com` : tu le reçois, et chaque paiement a son propre client
+     Chariow, donc une seule licence possible (activation sans erreur).
 3. Redéploie, puis vérifie `https://ivory-caisse.pages.dev/api/pay/status` → `{"enabled":true}`.
 4. Test réel : paie 5 000 F avec ton propre numéro, reviens dans l'app : « Bienvenue dans Premium ! » doit s'afficher
    seul en moins d'une minute.
@@ -154,6 +155,10 @@ Fonctionnement :
   boutique c'est négligeable ; au-delà de quelques dizaines de milliers de mouvements, il faudra archiver par mois.
 - Le Premium est vérifié dans l'app, pas encore par le serveur ; la date de fin partagée à la boutique (`premiumUntil`) est écrite par l'app du patron.
 - Abonnement de la boutique : 3 jours après la fin, la synchro se met en pause sur tous les téléphones (rien n'est perdu, tout repart au renouvellement).
+  La date publiée ne recule jamais (pour que deux appareils du patron ne se contredisent pas) : un remboursement ou une
+  licence annulée ne raccourcit pas la boutique avant la date initiale. La pause dépend aussi de l'heure de chaque téléphone.
+- Paiement : la page Chariow s'ouvre hors de l'APK ; après paiement, le commerçant revient dans l'app (vérification
+  automatique au retour, carte « Paiement en attente » sinon).
 - Dans l'APK Android, la fenêtre Google ne s'ouvre pas. Le patron se connecte depuis le navigateur
 (téléphone ou PC) ; les vendeurs peuvent rejoindre depuis l'APK comme depuis le navigateur.
 

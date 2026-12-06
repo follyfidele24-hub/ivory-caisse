@@ -39,13 +39,33 @@ export function renewalInfo(p: Profile | null, now = Date.now()): { show: boolea
 
 /**
  * Date de fin du Premium que le patron partage à sa boutique connectée.
- * null = sans fin (à vie) · 0 = pas de Premium.
+ * null = sans fin (à vie) · 0 = jamais eu de Premium. Une fin passée est gardée telle quelle :
+ * les 3 jours de grâce partent de cette date (essai terminé, ou abonnement payé terminé).
  */
 export function shopUntilFor(p: Profile | null, now = Date.now()): number | null {
   if (!p) return 0;
   if (p.plan !== "free") return typeof p.premiumUntil === "number" ? p.premiumUntil : null;
   const t = trialInfo(p, now);
-  return t.active ? t.until : 0;
+  const trialEnd = p.trialStart && p.trialStart > 1 ? t.until : 0;
+  return Math.max(trialEnd, p.premiumEndedAt ?? 0);
+}
+
+/**
+ * Plusieurs appareils du patron (téléphone, PC) peuvent avoir chacun leur formule : on ne remplace la date
+ * publiée que par une date plus favorable. Pas d'aller-retour sans fin entre deux appareils.
+ */
+export function laterUntil(mine: number | null, published: number | null | undefined): boolean {
+  if (published === undefined) return true;
+  if (published === null) return false;
+  if (mine === null) return true;
+  return mine > published;
+}
+
+/** On peut reprendre la même formule dans les derniers jours, ou une fois terminée. */
+export function renewable(p: Profile | null, now = Date.now()): boolean {
+  if (!p || p.plan === "free") return true;
+  if (typeof p.premiumUntil !== "number") return false;
+  return p.premiumUntil - now <= RENEW_NOTICE_DAYS * DAY;
 }
 
 /** La boutique se synchronise tant que l'abonnement court, plus quelques jours de grâce. */

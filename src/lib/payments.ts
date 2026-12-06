@@ -38,15 +38,41 @@ export interface Pending {
   ts: number;
 }
 
+/** Paiement lancé depuis ce téléphone : jamais oublié tout seul (un paiement validé doit finir par s'activer). */
 export const getPending = (): Pending | null => {
   try {
     const p = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null") as Pending | null;
-    /* au-delà de 2 jours, une transaction non confirmée est abandonnée */
-    return p && Date.now() - p.ts < 2 * 86400000 ? p : null;
+    return p && typeof p.tx === "string" ? p : null;
   } catch {
     return null;
   }
 };
+
+const HISTORY_KEY = "ivorycaisse_pay_history";
+/** Paiements déclarés « non aboutis » : revérifiés en silence pendant 7 jours (une confirmation peut arriver tard). */
+export function payHistory(): Pending[] {
+  try {
+    const h = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]") as Pending[];
+    return Array.isArray(h) ? h.filter((x) => x && typeof x.tx === "string" && Date.now() - x.ts < 7 * 86400000).slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+export function rememberRefused(p: Pending): void {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify([p, ...payHistory().filter((x) => x.tx !== p.tx)].slice(0, 5)));
+  } catch {
+    /* ignore */
+  }
+}
+export function forgetHistory(tx: string): void {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(payHistory().filter((x) => x.tx !== tx)));
+  } catch {
+    /* ignore */
+  }
+}
+
 export const clearPending = () => {
   try {
     localStorage.removeItem(PENDING_KEY);
@@ -87,6 +113,8 @@ export type VerifyResult =
   | { status: "paid"; plan: PaidPlan; until: number | null; key?: string }
   | { status: "pending" }
   | { status: "refused" }
+  /** Paiement lancé depuis un autre navigateur ou l'application : à activer là-bas */
+  | { status: "elsewhere" }
   | { status: "error"; message: string };
 
 export async function verifyPayment(tx: string): Promise<VerifyResult> {
@@ -103,7 +131,8 @@ export async function verifyPayment(tx: string): Promise<VerifyResult> {
       key?: string;
       error?: string;
     };
-    if (r.status === 403 || r.status === 404) return { status: "refused" };
+    if (r.status === 403) return { status: "elsewhere" };
+    if (r.status === 404) return { status: "error", message: "Paiement introuvable pour le moment. On revérifie à la prochaine ouverture." };
     if (!r.ok) return { status: "error", message: b.error ?? "Vérification impossible" };
     if (b.status === "paid" && b.plan) return { status: "paid", plan: b.plan, until: b.until ?? null, key: b.key };
     if (b.status === "refused") return { status: "refused" };

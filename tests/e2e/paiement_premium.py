@@ -48,5 +48,31 @@ with sync_playwright() as p:
     check("retour de paiement : Premium actif sans clé à copier", prof["plan"] == "pro" and prof.get("licenseKey") == "ABCD-1234-EFGH")
     check("écran « Bienvenue dans Premium » affiché", pg.get_by_role("heading", name="Bienvenue dans Premium !").count() > 0)
     pg.screenshot(path="/tmp/pay2.png")
+
+    # Retour de paiement ouvert dans un autre navigateur (APK → navigateur) : jamais « aucun montant validé »
+    c2 = b.new_context(viewport={"width": 390, "height": 844}, service_workers="block"); p2 = c2.new_page()
+    c2.route("**/api/pay/**", lambda r: r.fulfill(json={"enabled": True}) if r.request.url.endswith("status") else r.fulfill(status=403, json={"ok": False, "code": "device"}))
+    c2.route("**/api/stats/**", lambda r: r.fulfill(json={}))
+    p2.goto(URL); p2.evaluate("s => { localStorage.clear(); localStorage.setItem('ivorycaisse_v4', JSON.stringify(s)); }", state)
+    p2.goto(URL + "?paiement=retour&tx=ictest123456")
+    def seen_text(page, text, timeout=10):
+        end = time.time() + timeout
+        while time.time() < end:
+            if page.get_by_text(text).count() > 0: return True
+            time.sleep(0.3)
+        return False
+    check("autre navigateur : message « ouvre l'application », pas « non abouti »", seen_text(p2, "ouvre-la pour l'activer"))
+    check("autre navigateur : jamais « aucun montant n'a été validé »", p2.get_by_text("aucun montant").count() == 0)
+
+    # Paiement resté en attente : carte persistante avec Vérifier et WhatsApp
+    c3 = b.new_context(viewport={"width": 390, "height": 844}, service_workers="block"); p3 = c3.new_page()
+    c3.route("**/api/pay/**", lambda r: r.fulfill(json={"enabled": True}) if r.request.url.endswith("status") else r.fulfill(json={"status": "pending"}))
+    c3.route("**/api/stats/**", lambda r: r.fulfill(json={}))
+    p3.goto(URL); p3.evaluate("s => { localStorage.clear(); localStorage.setItem('ivorycaisse_v4', JSON.stringify(s)); localStorage.setItem('ivorycaisse_pay_pending', JSON.stringify({tx: 'icattente0001', plan: 'pro', ts: Date.now() - 3*24*3600*1000})); }", state)
+    p3.reload()
+    p3.get_by_test_id("pending-payment").wait_for(timeout=10000)
+    check("paiement en attente depuis 3 jours : toujours suivi, carte affichée", p3.get_by_test_id("pending-payment").count() > 0)
+    check("carte : référence et lien WhatsApp", "icattente0001" in p3.get_by_test_id("pending-payment").inner_text() and p3.get_by_role("link", name="WhatsApp").count() > 0)
+    p3.screenshot(path="/tmp/pay3.png")
     b.close()
 sys.exit(0 if ok else 1)

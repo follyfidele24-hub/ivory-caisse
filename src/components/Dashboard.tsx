@@ -370,7 +370,7 @@ export default function Dashboard({
           )}
           <p className="mt-2.5 text-xs leading-relaxed text-muted">
             Tes données sont intactes. En gratuit : 5 clients à crédit, rapports du jour et de la semaine, historique 30 jours
-            {shopLink ? ", et ta boutique connectée se met en pause dans 3 jours (rien n'est perdu, tout repart quand tu reprends le Premium)" : ""}.
+            {shopLink ? ", et ta boutique connectée se met en pause 3 jours après la fin de l'essai (rien n'est perdu, tout repart quand tu reprends le Premium)" : ""}.
           </p>
           <div className="mt-3 flex gap-2">
             <Btn className="flex-1" onClick={onPremium}>

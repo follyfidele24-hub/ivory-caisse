@@ -7,7 +7,8 @@ import { applyTheme } from "./lib/themes";
 import { NATIVE_SECURE_RESUME } from "./lib/native";
 import { Capacitor } from "@capacitor/core";
 import { Lock } from "lucide-react";
-import { clearPending, getPending, recheckLicense, verifyPayment } from "./lib/payments";
+import { clearPending, forgetHistory, getPending, payHistory, recheckLicense, rememberRefused, verifyPayment, type VerifyResult } from "./lib/payments";
+import { whatsappLink } from "./lib/contact";
 import { longDate } from "./lib/format";
 import Dashboard from "./components/Dashboard";
 import AddTxn from "./components/AddTxn";
@@ -43,10 +44,10 @@ const prefetchTabs = () => {
 };
 import LockScreen from "./components/LockScreen";
 import BottomNav, { type Tab } from "./components/BottomNav";
-import { Toast } from "./components/ui";
+import { Btn, Toast } from "./components/ui";
 
 function AppShell() {
-  const { profile, deleteTxn, updateProfile, setPlan, isStaff, paidPlan, trial, suspended, shopLink, leaveShop, lockPin, syncStatus } = useStore();
+  const { profile, deleteTxn, updateProfile, setPlan, isStaff, paidPlan, trial, suspended, shopLink, leaveShop, lockPin, syncStatus, saveFailed } = useStore();
 
   /* Statistiques anonymes (coupables dans Réglages) */
   useEffect(() => {
@@ -89,7 +90,8 @@ function AppShell() {
     if (typeof profile.premiumUntil === "number" && profile.premiumUntil < Date.now()) {
       setPlan("free");
       /* Un ancien abonné ne reçoit pas l'essai offert aux nouvelles boutiques */
-      updateProfile({ premiumUntil: undefined, trialStart: profile.trialStart ?? 1, trialEndSeen: true });
+      /* La date de fin est gardée : la boutique connectée garde 3 jours de grâce à partir d'elle */
+      updateProfile({ premiumUntil: undefined, premiumEndedAt: profile.premiumUntil, trialStart: profile.trialStart ?? 1, trialEndSeen: true });
       showToast({ msg: "Ton abonnement a expiré — renouvelle-le quand tu veux", kind: "info" }, 4000);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -108,7 +110,14 @@ function AppShell() {
       } else if (!r.network && r.code !== "disabled") {
         /* Licence annulée, expirée ou retirée de ce téléphone */
         setPlan("free");
-        updateProfile({ licenseKey: undefined, premiumUntil: undefined, licenseCheckedAt: Date.now(), trialStart: profile?.trialStart ?? 1, trialEndSeen: true });
+        updateProfile({
+          licenseKey: undefined,
+          premiumUntil: undefined,
+          premiumEndedAt: Math.min(Date.now(), typeof profile?.premiumUntil === "number" ? profile.premiumUntil : Date.now()),
+          licenseCheckedAt: Date.now(),
+          trialStart: profile?.trialStart ?? 1,
+          trialEndSeen: true,
+        });
         showToast({ msg: r.error, kind: "info" }, 4500);
       }
     });
@@ -118,59 +127,90 @@ function AppShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.licenseKey]);
 
-  /* ---------- Retour de paiement Chariow (ou paiement resté en attente) ---------- */
+  /* ---------- Paiements Premium : retour, paiement en attente, confirmations tardives ---------- */
+  const [pendingPay, setPendingPay] = useState(() => getPending());
+  const checking = useRef(false);
+
+  const activatePaid = (tx: string, r: Extract<VerifyResult, { status: "paid" }>) => {
+    clearPending();
+    forgetHistory(tx);
+    setPendingPay(null);
+    /* La clé de licence est gardée : elle sert aux revérifications (remboursement, expiration) */
+    updateProfile({
+      plan: r.plan,
+      premiumUntil: r.until,
+      lastPaymentTx: tx,
+      ...(r.key ? { licenseKey: r.key.toUpperCase().replace(/\s+/g, ""), licenseCheckedAt: Date.now() } : {}),
+    });
+    setPremiumStep("success");
+    setPremiumOpen(true);
+    showToast({ msg: r.until ? `Premium actif jusqu'au ${longDate(r.until)}` : r.plan === "life" ? "Premium à vie activé" : "Premium activé", kind: "sale" }, 4000);
+  };
+
+  /** Vérifie un paiement ; « loud » : le commerçant attend une réponse (retour de paiement, bouton). */
+  const checkPayment = async (tx: string, loud: boolean, tries = 6) => {
+    if (checking.current) return;
+    checking.current = true;
+    try {
+      for (let i = 0; i < tries; i++) {
+        const r = await verifyPayment(tx);
+        if (r.status === "paid") return activatePaid(tx, r);
+        if (r.status === "elsewhere") {
+          if (loud) showToast({ msg: "Ce paiement a été lancé dans l'application Ivory Caisse : ouvre-la pour l'activer", kind: "info" }, 6000);
+          return;
+        }
+        if (r.status === "refused") {
+          const p = getPending();
+          if (p?.tx === tx) {
+            rememberRefused(p);
+            clearPending();
+            setPendingPay(null);
+          }
+          if (loud) showToast({ msg: "Paiement non abouti — aucun montant n'a été validé", kind: "expense" }, 4500);
+          return;
+        }
+        if (r.status === "error") {
+          if (loud) showToast({ msg: r.message, kind: "info" }, 4500);
+          return;
+        }
+        await new Promise((res) => window.setTimeout(res, 3000));
+      }
+      if (loud) showToast({ msg: "Paiement en attente de confirmation — on revérifie automatiquement", kind: "info" }, 5000);
+    } finally {
+      checking.current = false;
+    }
+  };
+
+  // Au démarrage : retour de la page de paiement, paiement en attente, confirmations tardives
   useEffect(() => {
     const url = new URL(window.location.href);
     const fromUrl = url.searchParams.get("paiement") === "retour" ? url.searchParams.get("tx") : null;
-    const pending = getPending();
-    const tx = fromUrl ?? pending?.tx;
     if (fromUrl || url.searchParams.has("paiement")) {
       url.searchParams.delete("paiement");
       url.searchParams.delete("tx");
       window.history.replaceState(null, "", url.pathname + (url.search === "?" ? "" : url.search) + url.hash);
     }
-    if (!tx) return;
+    const tx = fromUrl ?? getPending()?.tx;
     if (fromUrl) showToast({ msg: "Vérification de ton paiement…", kind: "info" }, 6000);
-    let alive = true;
-    (async () => {
-      /* La licence peut mettre quelques secondes à être générée : 6 essais espacés */
-      for (let i = 0; i < 6 && alive; i++) {
-        const r = await verifyPayment(tx);
-        if (!alive) return;
-        if (r.status === "paid") {
-          clearPending();
-          /* La clé de licence est gardée : elle sert aux revérifications (remboursement, expiration) */
-          updateProfile({
-            plan: r.plan,
-            premiumUntil: r.until,
-            lastPaymentTx: tx,
-            ...(r.key ? { licenseKey: r.key.toUpperCase().replace(/\s+/g, ""), licenseCheckedAt: Date.now() } : {}),
-          });
-          setPremiumStep("success");
-          setPremiumOpen(true);
-          showToast(
-            { msg: r.until ? `Premium actif jusqu'au ${longDate(r.until)}` : "Premium à vie activé", kind: "sale" },
-            4000
-          );
-          return;
-        }
-        if (r.status === "refused") {
-          clearPending();
-          if (fromUrl) showToast({ msg: "Paiement non abouti — aucun montant n'a été validé", kind: "expense" }, 4500);
-          return;
-        }
-        if (r.status === "error") {
-          if (fromUrl) showToast({ msg: r.message, kind: "info" }, 4500);
-          return;
-        }
-        await new Promise((res) => window.setTimeout(res, 3000));
+    void (async () => {
+      if (tx) await checkPayment(tx, Boolean(fromUrl));
+      for (const h of payHistory()) {
+        const r = await verifyPayment(h.tx);
+        if (r.status === "paid") return activatePaid(h.tx, r);
       }
-      if (alive && fromUrl)
-        showToast({ msg: "Paiement en attente de confirmation — on revérifie à la prochaine ouverture", kind: "info" }, 5000);
     })();
-    return () => {
-      alive = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Retour dans l'app (après avoir payé dans l'application Mobile Money) : on revérifie tout de suite
+  useEffect(() => {
+    const onVisible = () => {
+      const p = getPending();
+      setPendingPay(p);
+      if (document.visibilityState === "visible" && p) void checkPayment(p.tx, false, 3);
     };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -259,6 +299,44 @@ function AppShell() {
       <div className="pointer-events-none fixed -right-28 top-1/3 h-72 w-72 rounded-full bg-mint/8 blur-[110px]" />
 
       <main className="relative mx-auto max-w-md px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
+        {saveFailed && (
+          <div role="alert" className="mb-3 rounded-2xl border border-rose/40 bg-rose/10 p-3 text-xs font-semibold leading-relaxed text-rose">
+            La mémoire de ce téléphone est pleine : tes dernières opérations ne sont pas enregistrées. Libère de la place (photos,
+            vidéos) ou exporte tes données, puis rouvre l'app.
+          </div>
+        )}
+        {pendingPay && Date.now() - pendingPay.ts > 2 * 60_000 && !isStaff && (
+          <div className="card mb-3 border-gold/40 p-3.5" data-testid="pending-payment">
+            <p className="text-sm font-bold">Paiement Premium en attente de confirmation</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Si tu as validé le paiement sur ton téléphone, Premium s'active dès la confirmation. Référence : {pendingPay.tx}
+            </p>
+            <div className="mt-2.5 grid grid-cols-3 gap-2">
+              <Btn variant="soft" className="!px-2 !py-2.5 text-xs" onClick={() => void checkPayment(pendingPay.tx, true)}>
+                Vérifier
+              </Btn>
+              <a
+                href={whatsappLink(`Bonjour, j'ai payé Ivory Caisse Premium mais il ne s'active pas. Référence : ${pendingPay.tx}`)}
+                target="_blank"
+                rel="noreferrer"
+                className="tap btn-press flex items-center justify-center rounded-2xl border border-line bg-panel2 px-2 py-2.5 text-xs font-bold"
+              >
+                WhatsApp
+              </a>
+              <Btn
+                variant="ghost"
+                className="!px-2 !py-2.5 text-xs"
+                onClick={() => {
+                  rememberRefused(pendingPay);
+                  clearPending();
+                  setPendingPay(null);
+                }}
+              >
+                Pas payé
+              </Btn>
+            </div>
+          </div>
+        )}
         <SyncBadge />
         <AnimatePresence mode="wait">
           <motion.div

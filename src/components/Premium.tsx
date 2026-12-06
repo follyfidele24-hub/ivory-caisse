@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, Check, Crown, ExternalLink, KeyRound, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
 import { PLANS, PAYMENTS, type PlanDef } from "../lib/plans";
-import { activateLicense, clearPending, getPending, licensesEnabled, paymentsEnabled, startPayment, verifyPayment } from "../lib/payments";
+import { renewable } from "../lib/premium";
+import { activateLicense, clearPending, getPending, licensesEnabled, paymentsEnabled, rememberRefused, startPayment, verifyPayment } from "../lib/payments";
 import { longDate } from "../lib/format";
 import { useStore } from "../lib/store";
 import { CONTACT, whatsappLink } from "../lib/contact";
@@ -32,6 +33,7 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
   const [processing, setProcessing] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
   const [phone, setPhone] = useState(profile?.receipt?.phone ?? "");
+  const canRenew = profile?.plan !== "free" && renewable(profile);
   const [email, setEmail] = useState("");
   const [checking, setChecking] = useState(false);
   const pending = getPending();
@@ -41,7 +43,7 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
   const storeBuild = Capacitor.isNativePlatform() && import.meta.env.VITE_STORE_BUILD === "true";
 
   const pick = (p: PlanDef) => {
-    if (p.id === current) return;
+    if (p.id === current && !canRenew) return;
     if (p.id === "free") {
       setPlan("free");
       return;
@@ -110,7 +112,13 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
         setStep("success");
         return;
       }
+      if (r.status === "elsewhere") {
+        setChecking(false);
+        setPayError("Ce paiement a été lancé depuis un autre téléphone ou navigateur : active-le là-bas.");
+        return;
+      }
       if (r.status === "refused") {
+        rememberRefused(pending);
         clearPending();
         setChecking(false);
         setPayError("Paiement non abouti : aucun montant n'a été prélevé. Tu peux réessayer.");
@@ -189,7 +197,8 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
 
               <div className="mt-7 space-y-3">
                 {PLANS.map((p, i) => {
-                  const isCurrent = p.id === current;
+                  /* La formule en cours redevient choisissable dans ses 3 derniers jours (renouvellement) */
+                  const isCurrent = p.id === current && !canRenew;
                   return (
                     <motion.button
                       key={p.id}
@@ -292,6 +301,13 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
                   </li>
                 ))}
               </ul>
+
+              {online && chosen.id === current && typeof profile?.premiumUntil === "number" && profile.premiumUntil > Date.now() && (
+                <p className="mt-4 rounded-2xl border border-gold/40 bg-gold/10 p-3 text-xs font-semibold leading-relaxed">
+                  Ton Premium court jusqu'au {longDate(profile.premiumUntil)}. Le nouveau mois démarre au paiement : les jours restants ne
+                  s'ajoutent pas. Le mieux est de renouveler le dernier jour.
+                </p>
+              )}
 
               {online && (
                 <div className="mt-6 space-y-2.5">

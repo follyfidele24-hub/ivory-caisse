@@ -4,7 +4,7 @@ import { EMPTY_SLICE, useShopSync, type SyncState } from "./sync/useShopSync";
 import type { ShopLink } from "./sync/link";
 import { connectOwner, createInvite, type Invite, type JoinResult, type SyncStatus } from "./sync/shop";
 import { validStaffName } from "./sync/invite";
-import { shopSyncAllowed, shopUntilFor } from "./premium";
+import { laterUntil, shopSyncAllowed, shopUntilFor } from "./premium";
 import { publishShopPremium } from "./sync/shop";
 
 export type TxnType = "sale" | "expense";
@@ -96,6 +96,8 @@ export interface Profile {
   backupSnooze?: number;
   /** Fin de l'abonnement Premium (null = à vie, absent = gratuit) */
   premiumUntil?: number | null;
+  /** Fin du dernier abonnement payé, gardée après le retour en gratuit (grâce de la boutique connectée) */
+  premiumEndedAt?: number;
   /** Clé de licence Chariow activée sur ce téléphone */
   licenseKey?: string;
   /** Dernière vérification de la licence auprès du serveur */
@@ -359,6 +361,8 @@ interface StoreShape {
   leaveShop: () => void;
   /** Un PIN verrouille ce téléphone (PIN patron, ou PIN du vendeur relié) */
   lockPin: boolean;
+  /** L'enregistrement sur le téléphone a échoué (mémoire pleine) */
+  saveFailed: boolean;
 }
 
 const KEY = "ivorycaisse_v4";
@@ -542,11 +546,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<Persisted>(load);
   const [actor, setActorRaw] = useState<string | null>(loadActor);
 
+  /* Mémoire du téléphone pleine : on le dit au lieu de perdre les ventes en silence */
+  const [saveFailed, setSaveFailed] = useState(false);
   useEffect(() => {
     try {
       localStorage.setItem(KEY, JSON.stringify(state));
+      setSaveFailed(false);
     } catch {
-      /* ignore */
+      setSaveFailed(true);
     }
   }, [state]);
 
@@ -579,7 +586,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   /* Le patron publie la fin de son Premium sur la fiche boutique : les téléphones vendeurs la suivent */
   useEffect(() => {
-    if (link?.role !== "owner" || !sync.shopRead || sync.shopUntil === ownerUntil) return;
+    /* Seulement une date plus favorable : plusieurs appareils du patron ne se contredisent pas sans fin */
+    if (link?.role !== "owner" || !sync.shopRead || !laterUntil(ownerUntil, sync.shopUntil)) return;
     publishShopPremium(link.shopId, ownerUntil).catch(() => undefined);
   }, [link, ownerUntil, sync.shopUntil, sync.shopRead]);
   /* Téléphone vendeur d'une boutique connectée : toujours en mode vendeur, à son nom */
@@ -1099,9 +1107,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       },
       lockPin: linkedStaff ? Boolean(link?.pin) : Boolean(state.profile?.pin),
+      saveFailed,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, actor, rolesOn, isStaff, who, trial.active, trial.daysLeft, link, sync.status, suspended]);
+  }, [state, actor, rolesOn, isStaff, who, trial.active, trial.daysLeft, link, sync.status, suspended, saveFailed]);
 
   return <StoreCtx.Provider value={api}>{children}</StoreCtx.Provider>;
 }
