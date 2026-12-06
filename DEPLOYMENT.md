@@ -132,9 +132,16 @@ Fonctionnement :
   Un 2e appareil du patron (PC, tablette) récupère la boutique au lieu de la recréer.
 - Inviter : « Inviter un vendeur » → prénom → QR code / lien / code. Le vendeur ouvre le lien
   (`https://ivory-caisse.pages.dev/?rejoindre=CODE`), choisit son PIN, et vend.
-- Suspendre : Réglages → Équipe → bouton pause. Le téléphone du vendeur affiche « Accès suspendu ».
+- Suspendre : Réglages → Équipe → bouton pause. Le téléphone du vendeur affiche « Accès suspendu » ; ses envois
+  en attente partent s'il est réactivé (le téléphone réessaie toutes les 30 s).
+- Réinviter un prénom crée un nouveau code et coupe le téléphone invité avec l'ancien (téléphone perdu, vendeur parti).
+- PIN oublié par un vendeur : il quitte la boutique depuis l'écran de verrouillage, le patron lui envoie un nouveau code.
 
-**Limite connue :** dans l'APK Android, la fenêtre Google ne s'ouvre pas. Le patron se connecte depuis le navigateur
+**Limites connues :**
+- Coût et poids : chaque téléphone écoute toute la boutique (ventes + variations de stock + journal). Pour une petite
+  boutique c'est négligeable ; au-delà de quelques dizaines de milliers de mouvements, il faudra archiver par mois.
+- Le Premium est vérifié dans l'app, pas encore par le serveur.
+- Dans l'APK Android, la fenêtre Google ne s'ouvre pas. Le patron se connecte depuis le navigateur
 (téléphone ou PC) ; les vendeurs peuvent rejoindre depuis l'APK comme depuis le navigateur.
 
 Tests : `npm run test:rules` (règles, émulateur) et `tests/e2e/boutique_connectee.py` (deux téléphones, voir `tests/e2e/README.md`).

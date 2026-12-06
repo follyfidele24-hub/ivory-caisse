@@ -3,12 +3,13 @@
 ## 2.12.0 — boutique connectée
 
 - **Toute l'équipe sur une seule caisse, chacun sur son téléphone.** Le patron met sa boutique en ligne avec son compte Google (Premium), puis invite chaque vendeur par QR code, lien WhatsApp ou code à 8 caractères (48 h, une seule fois).
-- Le vendeur scanne, choisit son PIN (il ne quitte jamais son téléphone) et vend. Ses ventes, dépenses, crédits, mouvements de stock, clôtures et lignes de journal arrivent chez le patron en direct.
-- **Hors ligne, on encaisse quand même** : tout part au retour du réseau, sans perte ni doublon. Une vente n'est jamais bloquée : deux ventes simultanées du dernier article donnent un stock à -1, visible partout.
-- **À distance, le patron** suspend un vendeur (son téléphone est bloqué, le serveur refuse ses écritures), valide une dépense, change un prix ou les règles.
-- Badge d'état en haut de la caisse : en ligne, hors ligne, envois en attente.
-- Sécurité : règles Firestore par boutique, testées (26 tests) ; identifiants de vente plus longs pour éviter toute collision entre téléphones.
-- Tests : `npm test` (50), `npm run test:rules` (26), parcours navigateur à deux téléphones (16 vérifications, `tests/e2e`).
+- Le vendeur scanne, choisit son PIN (il reste sur son téléphone) et vend. Ses ventes, dépenses, crédits, mouvements de stock, clôtures et lignes de journal arrivent chez le patron en direct.
+- **Hors ligne, on encaisse quand même.** Chaque vente et ce qu'il reste à envoyer sont enregistrés ensemble sur le téléphone ; un élément ne quitte la file qu'une fois confirmé par le serveur.
+- **Une vente n'est jamais bloquée par le stock en boutique connectée** : deux ventes simultanées du dernier article donnent -1 partout, et le patron le voit.
+- **À distance, le patron** suspend ou réactive un vendeur (son téléphone est bloqué puis reprend tout seul), valide une dépense, change un prix ou les règles. Réinviter un prénom coupe l'ancien téléphone.
+- Sur le téléphone d'un vendeur, aucun PIN n'ouvre les droits du patron ; un vendeur ne peut ni modifier ni annuler la vente d'un autre (contrôlé par le serveur).
+- Effacer ou restaurer des données est bloqué tant que la boutique est partagée.
+- Tests : `npm test` (43), `npm run test:rules` (30), parcours navigateur à deux téléphones (21 vérifications, `tests/e2e`).
 
 ## 2.11.1 — stabilité
 

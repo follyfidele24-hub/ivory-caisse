@@ -74,7 +74,6 @@ with sync_playwright() as p:
     # D. Awa vend un jean : le patron le voit en direct
     sell(sp, "Jean slim")
     check("le patron voit la vente d'Awa (signée Awa)", wait_until(lambda: any(t.get("by") == "Awa" for t in ls(op)["txns"])))
-    print("   txns patron:", [(t.get("amount"), t.get("by"), t.get("seller"), t.get("note")) for t in ls(op)["txns"]])
     check("stock du jean à 9 chez le patron", wait_until(lambda: stock(op, "Jean slim") == 9))
     check("journal du patron : vente d'Awa", wait_until(lambda: any(j["who"] == "Awa" and j["action"] == "sale" for j in ls(op)["journal"])))
 
@@ -87,8 +86,6 @@ with sync_playwright() as p:
     sp.screenshot(path="/tmp/s4_awa_hors_ligne.png")
     sc.set_offline(False); oc.set_offline(False)
     ok1 = wait_until(lambda: stock(op, "Chemise lin") == -1, 25)
-    print("   stock chemise patron/awa:", stock(op, "Chemise lin"), stock(sp, "Chemise lin"), "ventes:", len([t for t in ls(op)["txns"] if t["type"]=="sale"]), len([t for t in ls(sp)["txns"] if t["type"]=="sale"]))
-    print("   sync awa:", sp.evaluate("localStorage.getItem('ivorycaisse_sync')")[:300])
     check("retour du réseau : stock à -1 chez le patron", ok1)
     check("retour du réseau : stock à -1 chez Awa", wait_until(lambda: stock(sp, "Chemise lin") == -1, 25))
     sales = lambda pg: [t for t in ls(pg)["txns"] if t["type"] == "sale"]
@@ -109,6 +106,45 @@ with sync_playwright() as p:
     op.get_by_label("Suspendre Awa").click()
     check("téléphone d'Awa bloqué", wait_until(lambda: sp.get_by_test_id("suspended").count() > 0, 20))
     sp.screenshot(path="/tmp/s5_awa_suspendue.png")
+    # G. Le patron réactive Awa : son téléphone reprend tout seul (nouvel essai toutes les 30 s)
+    op.get_by_label("Réactiver Awa").click()
+    check("Awa réactivée : son téléphone reprend", wait_until(lambda: sp.get_by_test_id("suspended").count() == 0 and sp.get_by_test_id("sync-badge").count() > 0, 75))
+
+    # H. Réinviter le même prénom révoque l'ancien téléphone ; le nouveau téléphone entre
+    op.get_by_role("button", name="Inviter un vendeur").click()
+    op.get_by_label("Prénom du vendeur").fill("Awa")
+    op.get_by_role("button", name="Créer l'invitation").click()
+    op.get_by_test_id("invite-code").wait_for(timeout=10000)
+    code2 = op.get_by_test_id("invite-code").inner_text().replace("-", "").strip()
+    op.keyboard.press("Escape")
+    check("ancien téléphone d'Awa coupé par la nouvelle invitation", wait_until(lambda: sp.get_by_test_id("suspended").count() > 0, 75))
+    nc = b.new_context(viewport={"width": 390, "height": 844}); np_ = nc.new_page()
+    np_.goto(URL + "?rejoindre=" + code2)
+    np_.get_by_role("button", name="Rejoindre").click()
+    np_.get_by_text("Bienvenue, Awa").wait_for(timeout=15000)
+    for _ in range(2):
+        for d in "5937": np_.get_by_role("button", name=d, exact=True).click()
+        time.sleep(0.5)
+    check("nouveau téléphone d'Awa reçoit la boutique", wait_until(lambda: stock(np_, "Jean slim") == 9, 20))
+    xc = b.new_context(); xp = xc.new_page()
+    xp.goto(URL + "?rejoindre=" + code2)
+    xp.get_by_role("button", name="Rejoindre").click()
+    check("code déjà utilisé refusé avec un message clair", wait_until(lambda: xp.get_by_text("Ce code a déjà servi").count() > 0, 15))
+
+    # I. L'ancien téléphone quitte la boutique puis revient avec un nouveau code (identité neuve)
+    sp.once("dialog", lambda d: d.accept())
+    sp.get_by_role("button", name="Quitter la boutique sur ce téléphone").click()
+    sp.wait_for_timeout(800)
+    op.get_by_role("button", name="Inviter un vendeur").click()
+    op.get_by_label("Prénom du vendeur").fill("Fatou")
+    op.get_by_role("button", name="Créer l'invitation").click()
+    op.get_by_test_id("invite-code").wait_for(timeout=10000)
+    code3 = op.get_by_test_id("invite-code").inner_text().replace("-", "").strip()
+    op.keyboard.press("Escape")
+    sp.goto(URL + "?rejoindre=" + code3)
+    sp.get_by_role("button", name="Rejoindre").click()
+    check("téléphone qui a quitté peut rejoindre à nouveau", wait_until(lambda: sp.get_by_text("Bienvenue, Fatou").count() > 0, 15))
+
     # écriture directe refusée par le serveur
     denied = sp.evaluate("""async () => {
       try {

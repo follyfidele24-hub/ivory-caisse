@@ -1,6 +1,4 @@
-/** Lien entre ce téléphone et une boutique connectée, gardé à part des données de caisse. */
-import { emptyMeta, type SyncMeta } from "./engine";
-
+/** Lien entre ce téléphone et une boutique connectée (la file d'envoi, elle, est enregistrée avec l'état de caisse). */
 export interface ShopLink {
   shopId: string;
   uid: string;
@@ -12,31 +10,22 @@ export interface ShopLink {
   pin?: string;
 }
 
-export interface LinkState {
-  link: ShopLink | null;
-  meta: SyncMeta;
-}
+const KEY = "ivorycaisse_shop";
 
-const KEY = "ivorycaisse_sync";
-
-export function loadLink(): LinkState {
+export function loadLink(): ShopLink | null {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const p = JSON.parse(raw) as Partial<LinkState>;
-      return { link: p.link ?? null, meta: { ...emptyMeta(), ...(p.meta ?? {}) } };
-    }
+    return raw ? (JSON.parse(raw) as ShopLink) : null;
   } catch {
-    /* rien */
+    return null;
   }
-  return { link: null, meta: emptyMeta() };
 }
 
-export function saveLink(s: LinkState): void {
+export function saveLink(l: ShopLink | null): void {
   try {
-    if (!s.link) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, JSON.stringify(s));
+    if (!l) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, JSON.stringify(l));
   } catch {
-    /* stockage plein ou bloqué : la synchro repartira du cache Firestore */
+    /* stockage bloqué : le lien sera redemandé */
   }
 }

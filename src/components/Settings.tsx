@@ -52,6 +52,7 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
     importAll,
     resetAll,
     resetData,
+    shopLink,
     txns,
     debts,
     products,
@@ -175,6 +176,11 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
 
   const doRestore = async () => {
     if (cloudBusy) return;
+    if (shopLink) {
+      showToast("Impossible : ta boutique est connectée, les données sont partagées avec ton équipe");
+      return;
+    }
+    
     setCloudBusy("down");
     try {
       const { data, newCode } = await restoreWithMigration(cloudCode);
@@ -844,8 +850,12 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
           <Btn
             variant="danger"
             onClick={() => {
-              resetData();
               setWipeOpen(false);
+              if (shopLink) {
+                showToast("Impossible : ta boutique est connectée, les données sont partagées avec ton équipe");
+                return;
+              }
+              resetData();
               showToast("Données effacées — à toi de jouer !");
             }}
           >
@@ -887,6 +897,11 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
               </Btn>
               <Btn
                 onClick={() => {
+                  if (shopLink) {
+                    setPending(null);
+                    showToast("Impossible : ta boutique est connectée, les données sont partagées avec ton équipe");
+                    return;
+                  }
                   importAll({ txns: pending.txns, debts: pending.debts, products: pending.products, sellers: pending.sellers });
                   updateProfile({ demo: false, lastBackup: Date.now() });
                   setPending(null);

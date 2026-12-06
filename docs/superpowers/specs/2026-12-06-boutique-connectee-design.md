@@ -49,7 +49,7 @@ L'impact sur les 10 000 lignes existantes est minimal.
 ```
 shops/{shopId}                 { name, currency, ownerUid, created }
 shops/{shopId}/members/{uid}   { role: "owner"|"staff", name, invite?, joined }
-shops/{shopId}/invites/{code}  { name, expires, used }
+invites/{code}                 { shopId, name, expires, used, usedBy }   (au premier niveau : le vendeur n'a que le code)
 shops/{shopId}/items/{kind~id} { kind, id, v, u, by, del? }
 ```
 
@@ -95,3 +95,11 @@ Connecter une boutique est réservé au Premium du propriétaire (essai compris)
   3. deux ventes du dernier article donnent un stock de -1 ;
   4. le patron suspend le vendeur, le vendeur est bloqué ;
   5. le patron change un prix, le vendeur le voit.
+
+## Révision après relecture indépendante [Claude]
+- Plus de comparaison d'horloges : la valeur d'un document est celle que Firestore tient pour actuelle ; le stock est la
+  somme de toutes les variations connues (recalculée, donc jamais appliquée deux fois).
+- Les éléments à envoyer sont calculés dans la même mise à jour d'état que le changement local et enregistrés avec lui
+  (file `sync.outbox`), retirés seulement après confirmation du serveur.
+- L'accès vendeur porte le code d'invitation : réinviter un prénom révoque l'ancien téléphone. Rejoindre crée toujours
+  une identité neuve. Pas de PIN patron sur un téléphone vendeur.

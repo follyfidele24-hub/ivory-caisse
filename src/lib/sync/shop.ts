@@ -60,6 +60,7 @@ export interface JoinResult {
   shopId: string;
   uid: string;
   name: string;
+  invite: string;
   shopName: string;
   currency: string;
 }
@@ -69,8 +70,10 @@ export async function joinShop(rawCode: string): Promise<JoinResult> {
   const code = normalizeInvite(rawCode);
   if (code.length !== 8) throw new Error("Le code d'invitation a 8 caractères");
   const au = await auth();
-  const { signInAnonymously } = await import("firebase/auth");
-  const user = au.currentUser ?? (await signInAnonymously(au)).user;
+  const { signInAnonymously, signOut } = await import("firebase/auth");
+  // Toujours une identité neuve : un téléphone qui a quitté la boutique (PIN oublié, suspension) peut revenir
+  if (au.currentUser) await signOut(au);
+  const user = (await signInAnonymously(au)).user;
   const db = await firestore();
   const { doc, getDoc, getDocFromServer, writeBatch } = await import("firebase/firestore");
   let inv;
@@ -81,17 +84,15 @@ export async function joinShop(rawCode: string): Promise<JoinResult> {
   }
   if (!inv.exists()) throw new Error("Code inconnu : vérifie-le avec ton patron");
   const d = inv.data() as { shopId: string; name: string; expires: number; used: boolean; usedBy?: string };
-  if (d.used && d.usedBy !== user.uid) throw new Error("Ce code a déjà servi : demande un nouveau code à ton patron");
+  if (d.used) throw new Error("Ce code a déjà servi : demande un nouveau code à ton patron");
   if (d.expires < Date.now()) throw new Error("Ce code a expiré : demande un nouveau code à ton patron");
-  if (!d.used) {
-    const b = writeBatch(db);
-    b.set(doc(db, `shops/${d.shopId}/members/${user.uid}`), { role: "staff", name: d.name, invite: code, joined: Date.now() });
-    b.update(doc(db, "invites", code), { used: true, usedBy: user.uid });
-    await b.commit();
-  }
+  const b = writeBatch(db);
+  b.set(doc(db, `shops/${d.shopId}/members/${user.uid}`), { role: "staff", name: d.name, invite: code, joined: Date.now() });
+  b.update(doc(db, "invites", code), { used: true, usedBy: user.uid });
+  await b.commit();
   const shop = await getDoc(doc(db, "shops", d.shopId));
   const s = shop.data() as { name?: string; currency?: string } | undefined;
-  return { shopId: d.shopId, uid: user.uid, name: d.name, shopName: s?.name ?? "Boutique", currency: s?.currency ?? "XOF" };
+  return { shopId: d.shopId, uid: user.uid, name: d.name, invite: code, shopName: s?.name ?? "Boutique", currency: s?.currency ?? "XOF" };
 }
 
 export interface SyncStatus {
@@ -106,7 +107,7 @@ export interface SyncStatus {
 /** Écoute les éléments de la boutique. Renvoie la fonction d'arrêt. */
 export async function listenItems(
   shopId: string,
-  onItems: (items: Item[]) => void,
+  onItems: (changed: Item[], removedKeys: string[]) => void,
   onStatus: (s: SyncStatus) => void,
 ): Promise<() => void> {
   const db = await firestore();
@@ -115,14 +116,14 @@ export async function listenItems(
     collection(db, `shops/${shopId}/items`),
     { includeMetadataChanges: true },
     (snap) => {
-      const changed = snap
-        .docChanges()
-        .filter((c) => c.type !== "removed")
-        .map((c) => c.doc.data() as Item);
-      if (changed.length) onItems(changed);
-      let pending = 0;
-      for (const d of snap.docs) if (d.metadata.hasPendingWrites) pending++;
-      onStatus({ online: !snap.metadata.fromCache, pending });
+      const changes = snap.docChanges();
+      if (changes.length) {
+        onItems(
+          changes.filter((c) => c.type !== "removed").map((c) => c.doc.data() as Item),
+          changes.filter((c) => c.type === "removed").map((c) => c.doc.id),
+        );
+      }
+      onStatus({ online: !snap.metadata.fromCache, pending: 0 });
     },
     (err) => {
       const denied = (err as { code?: string }).code === "permission-denied";
@@ -131,16 +132,17 @@ export async function listenItems(
   );
 }
 
-/** Écrit sans attendre le serveur : hors ligne, Firestore garde la file et l'envoie au retour du réseau. */
-export async function writeItems(shopId: string, items: Item[], onError: (e: Error) => void): Promise<void> {
+/**
+ * Écrit un élément. La promesse se résout quand le serveur l'a confirmé (hors ligne : plus tard,
+ * Firestore garde l'écriture en attente dans son cache persistant).
+ */
+export async function writeItem(shopId: string, i: Item): Promise<void> {
+  if (/[/]/.test(i.id)) return; // identifiant inutilisable dans un chemin Firestore : ignoré
   const db = await firestore();
   const { doc, setDoc } = await import("firebase/firestore");
-  for (const i of items) {
-    if (/[/]/.test(i.id)) continue; // identifiant inutilisable dans un chemin Firestore
-    const data: Record<string, unknown> = { kind: i.kind, id: i.id, v: i.v, u: i.u, by: i.by };
-    if (i.del) data.del = true;
-    setDoc(doc(db, `shops/${shopId}/items/${itemKey(i)}`), data).catch(onError);
-  }
+  const data: Record<string, unknown> = { kind: i.kind, id: i.id, v: i.v, u: i.u, by: i.by };
+  if (i.del) data.del = true;
+  await setDoc(doc(db, `shops/${shopId}/items/${itemKey(i)}`), data);
 }
 
 /** Le patron voit les téléphones rattachés à sa boutique. */

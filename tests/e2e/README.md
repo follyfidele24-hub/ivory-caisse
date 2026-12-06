@@ -6,7 +6,7 @@ Scripts Python + Playwright (`pip install playwright && python -m playwright ins
 |---|---|---|
 | `caisse_hors_ligne.py <dossier dist>` | La caisse s'ouvre même si le serveur répond 503, et en mode avion | `npm run build` |
 | `sauvegarde_cloud.py` | Sauvegarde par code fort, restauration, migration des anciens codes, caisse vide refusée | build émulateur servi sur le port 4174, émulateur Firestore sur 8085 |
-| `boutique_connectee.py` | Patron + vendeuse sur deux téléphones : invitation, vente en direct, hors ligne, stock à -1 sans perte, suspension | build émulateur servi sur 4175, émulateurs Auth (9099) et Firestore (8080) |
+| `boutique_connectee.py` | Patron + vendeurs : invitation, vente en direct, hors ligne, stock à -1 sans perte, prix à distance, suspension, réactivation, réinvitation qui révoque, code déjà utilisé, rejoindre après avoir quitté (21 vérifications) | build émulateur servi sur 4175, émulateurs Auth (9099) et Firestore (8080) |
 
 Build branché sur les émulateurs :
 

@@ -46,7 +46,7 @@ import BottomNav, { type Tab } from "./components/BottomNav";
 import { Toast } from "./components/ui";
 
 function AppShell() {
-  const { profile, deleteTxn, updateProfile, setPlan, isStaff, paidPlan, trial, suspended, shopLink, leaveShop } = useStore();
+  const { profile, deleteTxn, updateProfile, setPlan, isStaff, paidPlan, trial, suspended, shopLink, leaveShop, lockPin, syncStatus } = useStore();
 
   /* Statistiques anonymes (coupables dans Réglages) */
   useEffect(() => {
@@ -68,7 +68,7 @@ function AppShell() {
     } catch {
       /* rien */
     }
-    return Boolean(profile?.pin);
+    return lockPin;
   });
   const [toast, setToast] = useState<{ msg: string; kind: "sale" | "expense" | "info"; undoId?: string } | null>(null);
 
@@ -175,7 +175,7 @@ function AppShell() {
 
   /* Verrouillage automatique : 5 min sans geste pour le patron, 30 min pour un vendeur */
   useEffect(() => {
-    if (!profile?.pin || locked) return;
+    if (!lockPin || locked) return;
     const limit = (isStaff ? 30 : 5) * 60_000;
     let last = Date.now();
     const touch = () => {
@@ -190,15 +190,15 @@ function AppShell() {
       evs.forEach((e) => window.removeEventListener(e, touch));
       window.clearInterval(id);
     };
-  }, [profile?.pin, locked, isStaff]);
+  }, [lockPin, locked, isStaff]);
 
   useEffect(() => {
     const secureResume = () => {
-      if (profile?.pin) setLocked(true);
+      if (lockPin) setLocked(true);
     };
     window.addEventListener(NATIVE_SECURE_RESUME, secureResume);
     return () => window.removeEventListener(NATIVE_SECURE_RESUME, secureResume);
-  }, [profile?.pin]);
+  }, [lockPin]);
 
   const onSaved = (kind: TxnType, amount: number, id: string) => {
     showToast(
@@ -226,10 +226,19 @@ function AppShell() {
         </span>
         <h1 className="font-display text-2xl font-extrabold tracking-tight">Accès suspendu par le patron</h1>
         <p className="mt-2 max-w-xs text-sm text-muted">
-          {shopLink?.shopName ?? "La boutique"} a coupé l'accès de ce téléphone. Tes ventes déjà faites sont gardées dans la boutique.
+          {shopLink?.shopName ?? "La boutique"} a coupé l'accès de ce téléphone.{" "}
+          {syncStatus.pending
+            ? `${syncStatus.pending} envoi(s) en attente : ils partiront si le patron réactive ton accès.`
+            : "Tes ventes déjà envoyées sont gardées dans la boutique."}
         </p>
         <button
-          onClick={() => window.confirm("Quitter la boutique sur ce téléphone ?") && leaveShop()}
+          onClick={() =>
+            window.confirm(
+              syncStatus.pending
+                ? `Quitter la boutique ? ${syncStatus.pending} envoi(s) pas encore reçus par le patron seront perdus.`
+                : "Quitter la boutique sur ce téléphone ?",
+            ) && leaveShop()
+          }
           className="tap mt-8 text-xs font-bold text-muted underline underline-offset-4"
         >
           Quitter la boutique sur ce téléphone
@@ -287,7 +296,7 @@ function AppShell() {
         </AnimatePresence>
       </Suspense>
 
-      {locked && profile?.pin && <LockScreen onUnlock={() => setLocked(false)} />}
+      {locked && lockPin && <LockScreen onUnlock={() => setLocked(false)} />}
 
       <Toast
         message={toast?.msg ?? null}

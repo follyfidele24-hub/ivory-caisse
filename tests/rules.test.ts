@@ -27,10 +27,11 @@ beforeEach(async () => {
     await setDoc(doc(db, "shops", S), { name: "SWAG DE PANAM", currency: "XOF", ownerUid: "owner", created: 1 });
     await setDoc(doc(db, `shops/${S}/members/owner`), { role: "owner", name: "Fidèle", joined: 1 });
     await setDoc(doc(db, `shops/${S}/members/awa`), { role: "staff", name: "Awa", invite: "OLD", joined: 1 });
-    await setDoc(doc(db, `shops/${S}/items/staff~Awa`), item("staff", "Awa", { name: "Awa", active: true, created: 1 }, "owner"));
+    await setDoc(doc(db, `shops/${S}/items/staff~Awa`), item("staff", "Awa", { name: "Awa", active: true, created: 1, invite: "OLD" }, "owner"));
     await setDoc(doc(db, `shops/${S}/members/moussa`), { role: "staff", name: "Moussa", invite: "OLD2", joined: 1 });
-    await setDoc(doc(db, `shops/${S}/items/staff~Moussa`), item("staff", "Moussa", { name: "Moussa", active: false, created: 1 }, "owner"));
+    await setDoc(doc(db, `shops/${S}/items/staff~Moussa`), item("staff", "Moussa", { name: "Moussa", active: false, created: 1, invite: "OLD2" }, "owner"));
     await setDoc(doc(db, `shops/${S}/items/stock~mv-1`), item("stock", "mv-1", { pid: "p1", d: 5 }, "owner"));
+    await setDoc(doc(db, `shops/${S}/items/txn~t-patron`), item("txn", "t-patron", { a: 1 }, "owner"));
     await setDoc(doc(db, "invites/K7P2M9XA"), { shopId: S, name: "Fatou", expires: Date.now() + 48 * HOUR, used: false });
     await setDoc(doc(db, "invites/EXPIRE22"), { shopId: S, name: "Fatou", expires: Date.now() - HOUR, used: false });
     await setDoc(doc(db, "invites/USED3333"), { shopId: S, name: "Fatou", expires: Date.now() + HOUR, used: true, usedBy: "x" });
@@ -104,6 +105,32 @@ describe("vendeur actif", () => {
     const db = as("awa");
     await assertSucceeds(getDoc(doc(db, "shops", S)));
     await assertFails(getDocs(collection(db, `shops/${S}/members`)));
+  });
+});
+
+describe("révocation et ventes des autres", () => {
+  test("réinviter le même prénom révoque l'ancien téléphone", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `shops/${S}/items/staff~Awa`), item("staff", "Awa", { name: "Awa", active: true, created: 1, invite: "NEWCODE" }, "owner"));
+    });
+    const db = as("awa");
+    await assertFails(getDocs(collection(db, `shops/${S}/items`)));
+    await assertFails(setDoc(doc(db, `shops/${S}/items/txn~x9`), item("txn", "x9", { a: 1 }, "awa")));
+  });
+  test("accès retiré (marque de suppression) : téléphone coupé", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `shops/${S}/items/staff~Awa`), item("staff", "Awa", null, "owner", { del: true }));
+    });
+    await assertFails(getDocs(collection(as("awa"), `shops/${S}/items`)));
+  });
+  test("un vendeur ne peut ni annuler ni modifier la vente d'un autre", async () => {
+    const db = as("awa");
+    await assertFails(setDoc(doc(db, `shops/${S}/items/txn~t-patron`), item("txn", "t-patron", null, "awa", { del: true })));
+    await assertFails(setDoc(doc(db, `shops/${S}/items/txn~t-patron`), item("txn", "t-patron", { a: 2 }, "awa")));
+  });
+  test("le patron peut valider ou annuler la vente d'un vendeur", async () => {
+    await assertSucceeds(setDoc(doc(as("awa"), `shops/${S}/items/txn~t-awa`), item("txn", "t-awa", { a: 1 }, "awa")));
+    await assertSucceeds(setDoc(doc(as("owner"), `shops/${S}/items/txn~t-awa`), item("txn", "t-awa", { a: 1, review: "ok" }, "owner")));
   });
 });
 

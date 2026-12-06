@@ -20,11 +20,12 @@ service cloud.firestore {
     function shopPath(s) { return /databases/$(db)/documents/shops/$(s); }
     function isOwner(s) { return signedIn() && get(shopPath(s)).data.ownerUid == request.auth.uid; }
     function memberPath(s) { return /databases/$(db)/documents/shops/$(s)/members/$(request.auth.uid); }
-    // Vendeur actif : membre « staff » dont la fiche d'accès (tenue par le patron) est active.
+    // Vendeur actif : membre « staff » dont la fiche d'accès (tenue par le patron) est active ET porte
+    // le code d'invitation avec lequel ce téléphone a rejoint. Réinviter le même prénom révoque l'ancien téléphone.
     function activeStaff(s) {
       let m = get(memberPath(s)).data;
       let st = /databases/$(db)/documents/shops/$(s)/items/$('staff~' + m.name);
-      return m.role == 'staff' && exists(st) && get(st).data.v.active == true;
+      return m.role == 'staff' && exists(st) && get(st).data.v.active == true && get(st).data.v.invite == m.invite;
     }
     function canUse(s) { return isOwner(s) || (signedIn() && exists(memberPath(s)) && activeStaff(s)); }
 
@@ -64,7 +65,9 @@ service cloud.firestore {
         // Les éléments « ajout seul » ne changent jamais ; les autres se remplacent (y compris marque de suppression).
         allow update: if canUse(s) && validItem(key) && kindAllowed(s, request.resource.data.kind)
           && request.resource.data.kind == resource.data.kind
-          && request.resource.data.kind in ['txn', 'product', 'debt', 'staff', 'rules'];
+          && request.resource.data.kind in ['txn', 'product', 'debt', 'staff', 'rules']
+          // Un vendeur ne modifie ni n'annule que ses propres ventes et dépenses
+          && (isOwner(s) || resource.data.kind != 'txn' || resource.data.by == request.auth.uid);
         allow delete: if false;
       }
     }

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { DAY, startOfDay, uid } from "./format";
-import { EMPTY_SLICE, useShopSync } from "./sync/useShopSync";
+import { EMPTY_SLICE, useShopSync, type SyncState } from "./sync/useShopSync";
 import type { ShopLink } from "./sync/link";
 import { connectOwner, createInvite, type Invite, type JoinResult, type SyncStatus } from "./sync/shop";
 import { validStaffName } from "./sync/invite";
@@ -143,6 +143,9 @@ export interface StaffAccess {
   pin: string;
   active: boolean;
   created: number;
+  /** Boutique connectée : code de l'invitation en cours de validité pour ce prénom. Un nouveau code
+      révoque le téléphone invité avec l'ancien (même prénom). */
+  invite?: string;
 }
 
 /** Règles fixées par le patron */
@@ -352,6 +355,8 @@ interface StoreShape {
   finishJoin: (j: JoinResult, pin: string) => void;
   /** Détache ce téléphone de la boutique (le patron garde ses données locales, un vendeur repart à zéro) */
   leaveShop: () => void;
+  /** Un PIN verrouille ce téléphone (PIN patron, ou PIN du vendeur relié) */
+  lockPin: boolean;
 }
 
 const KEY = "ivorycaisse_v4";
@@ -370,6 +375,8 @@ export interface Persisted {
   journal: JournalEntry[];
   closures: Closure[];
   rules: Rules;
+  /** Boutique connectée : éléments pas encore confirmés par le serveur, mouvements en attente de leur fiche */
+  sync?: SyncState;
 }
 
 const EMPTY: Persisted = {
@@ -393,6 +400,7 @@ const load = (): Persisted => {
         journal: p.journal ?? [],
         closures: p.closures ?? [],
         rules: { ...DEFAULT_RULES, ...(p.rules ?? {}) },
+        sync: p.sync,
       };
     }
   } catch {
@@ -574,6 +582,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const isStaff = linkedStaff !== null || (rolesOn && actor !== null && state.staff.some((x) => x.name === actor && x.active) && staffAllowed(actor));
   const who = linkedStaff ?? (isStaff ? actor! : OWNER);
 
+  const put = sync.localUpdate;
+  /* Boutique connectée : une vente n'est jamais bloquée par le stock (deux téléphones peuvent vendre
+     le dernier article hors ligne) ; le stock peut devenir négatif et le patron le voit. */
+  const neg = Boolean(link);
+
   const api = useMemo<StoreShape>(() => {
     /** Ajoute une ligne au journal (append-only, plafonné aux JOURNAL_MAX dernières) */
     const log = (s: Persisted, action: JournalAction, text: string, amount?: number): JournalEntry[] => {
@@ -581,8 +594,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const j = [e, ...s.journal];
       return j.length > JOURNAL_MAX ? j.slice(0, JOURNAL_MAX) : j;
     };
-    const ownerOk = (pin?: string) => Boolean(pin && state.profile?.pin && pin === state.profile.pin);
-    const denied = (text: string) => setState((s) => ({ ...s, journal: log(s, "denied", text) }));
+    /* Sur le téléphone d'un vendeur relié, aucun PIN n'ouvre les droits du patron */
+    const ownerOk = (pin?: string) => !linkedStaff && Boolean(pin && state.profile?.pin && pin === state.profile.pin);
+    const denied = (text: string) => put((s) => ({ ...s, journal: log(s, "denied", text) }));
     /** Les actions du patron seulement : un vendeur est refusé et la tentative est notée */
     const ownerOnly = (label: string, fn: () => void) => {
       if (isStaff) {
@@ -616,19 +630,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (linkedStaff) {
           /* Téléphone vendeur : seul son propre PIN ouvre la caisse, jamais un accès patron */
           if (target !== linkedStaff || !link?.pin || pin !== link.pin) return false;
-          setState((s) => ({ ...s, journal: [{ id: uid(), ts: Date.now(), who: target, staff: true, action: "login", text: `Connexion de ${target}` }, ...s.journal] }));
+          put((s) => ({ ...s, journal: [{ id: uid(), ts: Date.now(), who: target, staff: true, action: "login", text: `Connexion de ${target}` }, ...s.journal] }));
           return true;
         }
         if (target === null) {
           if (pin !== state.profile?.pin) return false;
           setActor(null);
-          setState((s) => ({ ...s, journal: [{ id: uid(), ts: Date.now(), who: OWNER, staff: false, action: "login", text: "Connexion du patron" }, ...s.journal] }));
+          put((s) => ({ ...s, journal: [{ id: uid(), ts: Date.now(), who: OWNER, staff: false, action: "login", text: "Connexion du patron" }, ...s.journal] }));
           return true;
         }
         const st = state.staff.find((x) => x.name === target && x.active);
         if (!st || st.pin !== pin || !staffAllowed(target)) return false;
         setActor(target);
-        setState((s) => ({ ...s, journal: [{ id: uid(), ts: Date.now(), who: target, staff: true, action: "login", text: `Connexion de ${target}` }, ...s.journal] }));
+        put((s) => ({ ...s, journal: [{ id: uid(), ts: Date.now(), who: target, staff: true, action: "login", text: `Connexion de ${target}` }, ...s.journal] }));
         return true;
       },
       logout: () => setActor(null),
@@ -644,7 +658,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (state.staff.some((x) => x.name.toLowerCase() === n.toLowerCase())) return { ok: false, why: "Ce prénom a déjà un accès" };
         if (weakPin(pin)) return { ok: false, why: "PIN trop simple (évite 1234, 0000, 1212…)" };
         if (pin === state.profile.pin || state.staff.some((x) => x.pin === pin)) return { ok: false, why: "Ce PIN est déjà utilisé" };
-        setState((s) => ({
+        put((s) => ({
           ...s,
           staff: [...s.staff, { name: n, pin, active: true, created: Date.now() }],
           sellers: s.sellers.includes(n) ? s.sellers : [...s.sellers, n],
@@ -656,27 +670,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (isStaff) return { ok: false, why: "Réservé au patron" };
         if (weakPin(pin)) return { ok: false, why: "PIN trop simple (évite 1234, 0000, 1212…)" };
         if (pin === state.profile?.pin || state.staff.some((x) => x.name !== name && x.pin === pin)) return { ok: false, why: "Ce PIN est déjà utilisé" };
-        setState((s) => ({ ...s, staff: s.staff.map((x) => (x.name === name ? { ...x, pin } : x)), journal: log(s, "pin", `Nouveau PIN pour ${name}`) }));
+        put((s) => ({ ...s, staff: s.staff.map((x) => (x.name === name ? { ...x, pin } : x)), journal: log(s, "pin", `Nouveau PIN pour ${name}`) }));
         return { ok: true };
       },
       setStaffActive: (name, active) =>
         ownerOnly("suspendre un accès", () =>
-          setState((s) => ({ ...s, staff: s.staff.map((x) => (x.name === name ? { ...x, active } : x)), journal: log(s, "team", `${active ? "Accès réactivé" : "Accès suspendu"} : ${name}`) })),
+          put((s) => ({ ...s, staff: s.staff.map((x) => (x.name === name ? { ...x, active } : x)), journal: log(s, "team", `${active ? "Accès réactivé" : "Accès suspendu"} : ${name}`) })),
         ),
       removeStaff: (name) =>
         ownerOnly("retirer un accès", () =>
-          setState((s) => ({ ...s, staff: s.staff.filter((x) => x.name !== name), journal: log(s, "team", `Accès retiré : ${name}`) })),
+          put((s) => ({ ...s, staff: s.staff.filter((x) => x.name !== name), journal: log(s, "team", `Accès retiré : ${name}`) })),
         ),
       setRules: (r) =>
         ownerOnly("changer les règles", () =>
-          setState((s) => ({
+          put((s) => ({
             ...s,
             rules: r,
             journal: log(s, "rules", `Règles : dépense seule ≤ ${money(r.expenseCap)}, annulation ${r.cancelMin} min, ${r.cancelPerDay}/jour`),
           })),
         ),
       addClosure: (c) =>
-        setState((s) => ({
+        put((s) => ({
           ...s,
           closures: [{ ...c, id: uid(), ts: Date.now(), who, staff: isStaff }, ...s.closures].slice(0, 1000),
           journal: log(
@@ -688,7 +702,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         })),
       markReviewed: (id) =>
         ownerOnly("valider une dépense", () =>
-          setState((s) => {
+          put((s) => {
             const t = s.txns.find((x) => x.id === id);
             return { ...s, txns: s.txns.map((x) => (x.id === id ? { ...x, review: "ok" as const } : x)), journal: t ? log(s, "review", `Dépense vérifiée : ${t.note || t.category} (${t.by ?? "?"})`, t.amount) : s.journal };
           }),
@@ -702,7 +716,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (weakPin(newPin)) return { ok: false, why: "PIN trop simple" };
         if (state.staff.some((x) => x.pin === newPin)) return { ok: false, why: "Ce PIN est déjà utilisé par un vendeur" };
         setActor(null);
-        setState((s) => ({
+        put((s) => ({
           ...s,
           profile: s.profile ? { ...s.profile, pin: newPin } : s.profile,
           journal: [{ id: uid(), ts: Date.now(), who: OWNER, staff: false, action: "pin", text: "PIN patron réinitialisé (clé de secours)" }, ...s.journal],
@@ -716,13 +730,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         crypto.getRandomValues(buf);
         const code = Array.from(buf, (n) => abc[n % abc.length]).join("");
         const pretty = `${code.slice(0, 4)}-${code.slice(4)}`;
-        setState((s) => (s.profile ? { ...s, profile: { ...s.profile, recovery: pretty } } : s));
+        put((s) => (s.profile ? { ...s, profile: { ...s.profile, recovery: pretty } } : s));
         return pretty;
       },
 
-      markLaunched: () => setState((s) => ({ ...s, launched: true })),
+      markLaunched: () => put((s) => ({ ...s, launched: true })),
       completeOnboarding: (name, shop, currency) =>
-        setState((s) => ({
+        put((s) => ({
           ...s,
           launched: true,
           profile: { name, shop, plan: "free", created: Date.now(), pin: null, currency, theme: "sunset", demo: true, trialStart: Date.now() },
@@ -744,7 +758,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const row: Txn = isStaff
           ? { ...t, id, by: who, seller: t.type === "sale" ? who : undefined, review }
           : { ...t, id };
-        setState((s) => ({
+        put((s) => ({
           ...s,
           txns: [row, ...s.txns],
           journal: log(s, row.type === "sale" ? "sale" : "expense", `${row.type === "sale" ? "Vente" : "Dépense"} : ${row.note || row.category}${review === "ok" ? " (validée par le patron)" : ""}`, row.amount),
@@ -762,7 +776,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             return false;
           }
         }
-        setState((s) => {
+        put((s) => {
           const tt = s.txns.find((x) => x.id === id);
           if (!tt) return s;
           /* Supprimer une vente remet les articles en rayon ; supprimer un achat les retire */
@@ -774,7 +788,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ...s,
             txns: s.txns.filter((x) => x.id !== id),
             products: back.size
-              ? s.products.map((p) => (back.has(p.id) ? { ...p, stock: Math.max(0, p.stock + sign * back.get(p.id)!) } : p))
+              ? s.products.map((p) => (back.has(p.id) ? { ...p, stock: neg ? p.stock + sign * back.get(p.id)! : Math.max(0, p.stock + sign * back.get(p.id)!) } : p))
               : s.products,
             journal: log(s, isStaff ? "cancel" : "delete", `${isStaff ? "Annulation" : "Suppression"} : ${label}${isStaff && override ? " (PIN patron)" : ""}`, tt.amount),
           };
@@ -783,7 +797,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       updateTxn: (id, patch) =>
         ownerOnly("modifier un mouvement", () =>
-          setState((s) => {
+          put((s) => {
             const old = s.txns.find((t) => t.id === id);
             const changed = old && patch.amount !== undefined && patch.amount !== old.amount ? ` ${money(old.amount)} → ${money(patch.amount)}` : "";
             return {
@@ -795,16 +809,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ),
       sellCart: (items, seller) => {
         /* Contrôle immédiat : rien à encaisser si aucun article demandé n'est disponible */
-        const sellable = items.some((it) => it.qty > 0 && (state.products.find((p) => p.id === it.id)?.stock ?? 0) > 0);
+        const sellable = items.some((it) => it.qty > 0 && state.products.some((p) => p.id === it.id && (neg || p.stock > 0)));
         if (!sellable) return null;
         const id = uid();
         const by = isStaff ? who : undefined;
-        setState((s) => {
+        put((s) => {
           const lines: TxnItem[] = [];
           for (const it of items) {
             const p = s.products.find((x) => x.id === it.id);
             if (!p || it.qty <= 0) continue;
-            lines.push({ productId: p.id, name: p.name, qty: Math.min(it.qty, p.stock), price: p.price, cost: p.cost });
+            lines.push({ productId: p.id, name: p.name, qty: neg ? it.qty : Math.min(it.qty, p.stock), price: p.price, cost: p.cost });
           }
           const valid = lines.filter((l) => l.qty > 0);
           if (!valid.length) return s;
@@ -822,7 +836,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const dec = new Map(valid.map((l) => [l.productId!, l.qty]));
           return {
             ...s,
-            products: s.products.map((p) => (dec.has(p.id) ? { ...p, stock: Math.max(0, p.stock - dec.get(p.id)!) } : p)),
+            products: s.products.map((p) => (dec.has(p.id) ? { ...p, stock: neg ? p.stock - dec.get(p.id)! : Math.max(0, p.stock - dec.get(p.id)!) } : p)),
             txns: [txn, ...s.txns],
             journal: log(s, "sale", `Vente : ${txn.note}`, txn.amount),
           };
@@ -837,7 +851,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return null;
         }
         const id = uid();
-        setState((s) => {
+        put((s) => {
           const p = s.products.find((x) => x.id === productId);
           if (!p) return s;
           const unit = amount > 0 ? Math.round(amount / qty) : p.cost;
@@ -861,12 +875,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return id;
       },
       addClient: (name, phone, dir = "credit") =>
-        setState((s) => {
+        put((s) => {
           const c: Debt = { id: uid(), name, phone, dir, entries: [], payments: [], created: Date.now() };
           return { ...s, debts: [c, ...s.debts], journal: log(s, "debt", `Nouvelle fiche ${dir === "credit" ? "client" : "fournisseur"} : ${name}`) };
         }),
       addDebtMove: (debtId, kind, amount, note) =>
-        setState((s) => {
+        put((s) => {
           const d0 = s.debts.find((d) => d.id === debtId);
           return {
             ...s,
@@ -880,20 +894,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }),
       removeClient: (id) =>
         ownerOnly("supprimer une fiche client", () =>
-          setState((s) => {
+          put((s) => {
             const d = s.debts.find((x) => x.id === id);
             return { ...s, debts: s.debts.filter((x) => x.id !== id), journal: d ? log(s, "debt", `Fiche supprimée : ${d.name} (solde ${money(debtBalance(d))})`, debtBalance(d)) : s.journal };
           }),
         ),
       markReminded: (id) =>
-        setState((s) => ({ ...s, debts: s.debts.map((d) => (d.id === id ? { ...d, remindedAt: Date.now() } : d)) })),
+        put((s) => ({ ...s, debts: s.debts.map((d) => (d.id === id ? { ...d, remindedAt: Date.now() } : d)) })),
       addProduct: (p) =>
         ownerOnly("ajouter un produit", () =>
-          setState((s) => ({ ...s, products: [{ ...p, id: uid(), ts: Date.now() }, ...s.products], journal: log(s, "product", `Produit ajouté : ${p.name} (stock ${p.stock}, prix ${money(p.price)})`) })),
+          put((s) => ({ ...s, products: [{ ...p, id: uid(), ts: Date.now() }, ...s.products], journal: log(s, "product", `Produit ajouté : ${p.name} (stock ${p.stock}, prix ${money(p.price)})`) })),
         ),
       updateProduct: (id, patch) =>
         ownerOnly("modifier un produit", () =>
-          setState((s) => {
+          put((s) => {
             const old = s.products.find((p) => p.id === id);
             const bits: string[] = [];
             if (old && patch.stock !== undefined && patch.stock !== old.stock) bits.push(`stock ${old.stock} → ${patch.stock}`);
@@ -908,35 +922,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ),
       deleteProduct: (id) =>
         ownerOnly("supprimer un produit", () =>
-          setState((s) => ({ ...s, products: s.products.filter((p) => p.id !== id), journal: log(s, "product", `Produit supprimé : ${nameOf(s, id)}`) })),
+          put((s) => ({ ...s, products: s.products.filter((p) => p.id !== id), journal: log(s, "product", `Produit supprimé : ${nameOf(s, id)}`) })),
         ),
       sellProduct: (id, qty, seller) =>
-        setState((s) => {
+        put((s) => {
           const p = s.products.find((x) => x.id === id);
-          if (!p || qty <= 0 || p.stock <= 0) return s;
-          qty = Math.min(qty, p.stock);
+          if (!p || qty <= 0 || (!neg && p.stock <= 0)) return s;
+          const q = neg ? qty : Math.min(qty, p.stock);
           const by = isStaff ? who : undefined;
           const txn: Txn = {
             id: uid(),
             type: "sale",
-            amount: p.price * qty,
+            amount: p.price * q,
             category: "Vente",
-            note: `${p.name} ×${qty}`,
+            note: `${p.name} ×${q}`,
             ts: Date.now(),
             seller: by ?? seller,
             by,
-            items: [{ productId: p.id, name: p.name, qty, price: p.price, cost: p.cost }],
+            items: [{ productId: p.id, name: p.name, qty: q, price: p.price, cost: p.cost }],
           };
           return {
             ...s,
-            products: s.products.map((x) => (x.id === id ? { ...x, stock: Math.max(0, x.stock - qty) } : x)),
+            products: s.products.map((x) => (x.id === id ? { ...x, stock: neg ? x.stock - q : Math.max(0, x.stock - q) } : x)),
             txns: [txn, ...s.txns],
             journal: log(s, "sale", `Vente : ${txn.note}`, txn.amount),
           };
         }),
       addSeller: (name) =>
         ownerOnly("ajouter un vendeur", () =>
-          setState((s) => {
+          put((s) => {
             const n = name.trim();
             if (n.length < 2 || s.sellers.includes(n) || s.sellers.length >= 8) return s;
             return { ...s, sellers: [...s.sellers, n] };
@@ -944,11 +958,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ),
       removeSeller: (name) =>
         ownerOnly("retirer un vendeur", () =>
-          setState((s) => ({ ...s, sellers: s.sellers.filter((x) => x !== name), staff: s.staff.filter((x) => x.name !== name) })),
+          put((s) => ({ ...s, sellers: s.sellers.filter((x) => x !== name), staff: s.staff.filter((x) => x.name !== name) })),
         ),
-      setPlan: (p) => setState((s) => (s.profile ? { ...s, profile: { ...s.profile, plan: p } } : s)),
+      setPlan: (p) => put((s) => (s.profile ? { ...s, profile: { ...s.profile, plan: p } } : s)),
       updateProfile: (p) =>
-        setState((s) => {
+        put((s) => {
           if (!s.profile) return s;
           const pinChange = "pin" in p && p.pin !== s.profile.pin;
           return {
@@ -960,7 +974,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       importAll: (d) =>
         link ? denied("Restaurer une sauvegarde est impossible quand la boutique est connectée") :
         ownerOnly("restaurer une sauvegarde", () =>
-          setState((s) => ({
+          put((s) => ({
             ...s,
             txns: d.txns ?? [],
             debts: d.debts ?? [],
@@ -972,7 +986,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       resetData: () =>
         link ? denied("Effacer les données est impossible quand la boutique est connectée : elles sont partagées") :
         ownerOnly("effacer les données", () =>
-          setState((s) => ({
+          put((s) => ({
             ...s,
             txns: [],
             debts: [],
@@ -988,7 +1002,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           /* Le téléphone quitte d'abord la boutique : on n'efface que sa copie locale */
           if (link) sync.detach();
           setActor(null);
-          setState({ ...EMPTY, launched: true });
+          put({ ...EMPTY, launched: true });
         }),
 
       shopLink: link,
@@ -1000,17 +1014,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (effFree) return { ok: false, why: "premium" };
         const p = state.profile;
         if (!p) return { ok: false, why: "Profil manquant" };
+        if (p.demo) return { ok: false, why: "Efface d'abord les données d'exemple (Réglages → Données), puis connecte ta boutique" };
         try {
           const r = await connectOwner(p.shop || "Ma boutique", p.currency ?? "XOF", p.name || OWNER);
           const l: ShopLink = { shopId: r.shopId, uid: r.uid, role: "owner", shopName: r.shopName };
           if (r.created) {
+            setState((s) => ({ ...s, journal: log(s, "data", "Boutique mise en ligne") }));
             sync.attach(l, "upload");
           } else {
             /* 2e appareil du patron : les données de la boutique remplacent celles de ce téléphone */
             setState((s) => ({ ...s, ...EMPTY_SLICE }));
-            sync.attach(l, EMPTY_SLICE);
+            sync.attach(l, "replace");
           }
-          setState((s) => ({ ...s, journal: log(s, "data", r.created ? "Boutique mise en ligne" : "Téléphone relié à la boutique") }));
           return { ok: true, created: r.created };
         } catch (e) {
           const code = (e as { code?: string }).code ?? "";
@@ -1028,33 +1043,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (n.toLowerCase() === OWNER.toLowerCase()) return { ok: false, why: "Choisis un autre prénom" };
         const existing = state.staff.find((x) => x.name.toLowerCase() === n.toLowerCase());
         const finalName = existing?.name ?? n;
-        if (!existing) {
-          setState((s) => ({
-            ...s,
-            staff: [...s.staff, { name: finalName, pin: "", active: true, created: Date.now() }],
-            sellers: s.sellers.includes(finalName) ? s.sellers : [...s.sellers, finalName],
-            journal: log(s, "team", `Invitation envoyée à ${finalName}`),
-          }));
-        } else if (!existing.active) {
-          return { ok: false, why: `${finalName} est suspendu : réactive son accès d'abord` };
-        }
+        if (existing && !existing.active) return { ok: false, why: `${finalName} est suspendu : réactive son accès d'abord` };
         try {
-          return { ok: true, invite: await createInvite(link.shopId, finalName) };
+          const invite = await createInvite(link.shopId, finalName);
+          /* Le code est attaché à l'accès : un téléphone invité avant avec ce prénom perd l'accès */
+          put((s) => ({
+            ...s,
+            staff: s.staff.some((x) => x.name === finalName)
+              ? s.staff.map((x) => (x.name === finalName ? { ...x, invite: invite.code, active: true } : x))
+              : [...s.staff, { name: finalName, pin: "", active: true, created: Date.now(), invite: invite.code }],
+            sellers: s.sellers.includes(finalName) ? s.sellers : [...s.sellers, finalName],
+            journal: log(s, "team", `Invitation créée pour ${finalName}`),
+          }));
+          return { ok: true, invite };
         } catch (e) {
           return { ok: false, why: e instanceof Error ? e.message : "Invitation impossible" };
         }
       },
       finishJoin: (j, pin) => {
         const now = Date.now();
+        /* Pas de PIN patron sur le téléphone d'un vendeur : son PIN à lui reste dans le lien, sur ce téléphone */
         const base: Persisted = {
           ...EMPTY,
           launched: true,
-          profile: { name: j.name, shop: j.shopName, currency: j.currency, plan: "pro", created: now, pin, trialStart: 1, trialEndSeen: true },
-          staff: [{ name: j.name, pin, active: true, created: now }],
+          profile: { name: j.name, shop: j.shopName, currency: j.currency, plan: "pro", created: now, pin: null, trialStart: 1, trialEndSeen: true },
+          staff: [{ name: j.name, pin: "", active: true, created: now, invite: j.invite }],
           sellers: [j.name],
         };
         setState(base);
-        sync.attach({ shopId: j.shopId, uid: j.uid, role: "staff", member: j.name, shopName: j.shopName, pin }, base);
+        sync.attach({ shopId: j.shopId, uid: j.uid, role: "staff", member: j.name, shopName: j.shopName, pin }, "replace");
         /* Elle vient de choisir son PIN : pas de verrou à l'ouverture de la caisse */
         try {
           sessionStorage.setItem(FRESH_KEY, "1");
@@ -1065,11 +1082,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       leaveShop: () => {
         const wasStaff = link?.role === "staff";
         sync.detach();
+        void import("./sync/shop").then((m) => m.signOutDevice()).catch(() => undefined);
         if (wasStaff) {
           setActor(null);
           setState({ ...EMPTY, launched: true });
         }
       },
+      lockPin: linkedStaff ? Boolean(link?.pin) : Boolean(state.profile?.pin),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, actor, rolesOn, isStaff, who, trial.active, trial.daysLeft, link, sync.status, suspended]);
