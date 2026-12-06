@@ -51,13 +51,16 @@ function ProductPick({
   mode: "sale" | "restock";
 }) {
   const p = products.find((x) => x.id === selected) ?? null;
+  /* Boutique connectée : on vend même au-delà du stock connu (il peut devenir négatif) */
+  const { shopLink } = useStore();
+  const free = Boolean(shopLink);
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
   /* Article choisi toujours en tête ; ensuite la recherche filtre la liste */
   const list = products
     .filter((x) => !needle || x.name.toLowerCase().includes(needle) || x.id === selected)
     .sort((a, b) => (a.id === selected ? -1 : b.id === selected ? 1 : 0));
-  const max = mode === "sale" ? p?.stock ?? 0 : 9999;
+  const max = mode === "sale" && !free ? p?.stock ?? 0 : 9999;
   /* Classes écrites en entier : Tailwind ne génère pas les noms construits dynamiquement */
   const onBox = mode === "sale" ? "border-mint/50 bg-mint/15" : "border-rose/50 bg-rose/15";
   const onText = mode === "sale" ? "text-mint" : "text-rose";
@@ -75,7 +78,7 @@ function ProductPick({
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="radiogroup" aria-label="Article">
         {list.length === 0 && <p className="px-1 py-2 text-xs font-semibold text-muted">Aucun article ne correspond.</p>}
         {list.map((x) => {
-          const out = mode === "sale" && x.stock <= 0;
+          const out = mode === "sale" && x.stock <= 0 && !free;
           const on = x.id === selected;
           return (
             <button
@@ -126,7 +129,9 @@ function ProductPick({
         </div>
       )}
       {p && mode === "sale" && qty >= p.stock && (
-        <p className="mt-1.5 text-[11px] font-semibold text-gold">C'est tout le stock restant de cet article.</p>
+        <p className="mt-1.5 text-[11px] font-semibold text-gold">
+          {qty > p.stock ? `Stock connu : ${p.stock}. La vente passe, le stock sera négatif et le patron le verra.` : "C'est tout le stock restant de cet article."}
+        </p>
       )}
     </div>
   );
@@ -152,7 +157,7 @@ export default function AddTxn({
   onClose: () => void;
   onSaved: (kind: TxnType, amount: number, id: string) => void;
 }) {
-  const { addTxn, sellers, products, sellCart, restock, isStaff, rules } = useStore();
+  const { addTxn, sellers, products, sellCart, restock, isStaff, rules, shopLink } = useStore();
   const [askOwner, setAskOwner] = useState(false);
   const [type, setType] = useState<TxnType>("sale");
   const [amount, setAmount] = useState("");
@@ -172,7 +177,7 @@ export default function AddTxn({
 
   const typed = parseInt(amount || "0", 10);
   const value = fromStock ? (picked ? picked.price * qty : 0) : typed;
-  const valid = fromStock ? !!picked && picked.stock > 0 && qty >= 1 && qty <= picked.stock : value > 0;
+  const valid = fromStock ? !!picked && qty >= 1 && (shopLink ? true : picked.stock > 0 && qty <= picked.stock) : value > 0;
 
   const pick = (id: string) => {
     setPid((cur) => (cur === id && !fromStock ? null : id));

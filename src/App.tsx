@@ -1,17 +1,20 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { StoreProvider, useStore, type TxnType } from "./lib/store";
+import { FRESH_KEY, StoreProvider, useStore, type TxnType } from "./lib/store";
 import { fmtF } from "./lib/format";
 import { setCurrency } from "./lib/currency";
 import { applyTheme } from "./lib/themes";
 import { NATIVE_SECURE_RESUME } from "./lib/native";
 import { Capacitor } from "@capacitor/core";
+import { Lock } from "lucide-react";
 import { clearPending, getPending, recheckLicense, verifyPayment } from "./lib/payments";
 import { longDate } from "./lib/format";
 import Dashboard from "./components/Dashboard";
 import AddTxn from "./components/AddTxn";
 import { ping } from "./lib/stats";
 import StaffHome from "./components/StaffHome";
+import SyncBadge from "./components/SyncBadge";
+import { inviteFromUrl } from "./lib/sync/invite";
 
 /* Écrans chargés à la demande : l'app démarre plus vite en 3G */
 const Landing = lazy(() => import("./components/Landing"));
@@ -21,6 +24,7 @@ const Debts = lazy(() => import("./components/Debts"));
 const Reports = lazy(() => import("./components/Reports"));
 const Settings = lazy(() => import("./components/Settings"));
 const Premium = lazy(() => import("./components/Premium"));
+const JoinShop = lazy(() => import("./components/JoinShop"));
 
 function ScreenLoader() {
   return (
@@ -42,7 +46,7 @@ import BottomNav, { type Tab } from "./components/BottomNav";
 import { Toast } from "./components/ui";
 
 function AppShell() {
-  const { profile, deleteTxn, updateProfile, setPlan, isStaff, paidPlan, trial } = useStore();
+  const { profile, deleteTxn, updateProfile, setPlan, isStaff, paidPlan, trial, suspended, shopLink, leaveShop, lockPin, syncStatus } = useStore();
 
   /* Statistiques anonymes (coupables dans Réglages) */
   useEffect(() => {
@@ -55,7 +59,17 @@ function AppShell() {
   const [tab, setTab] = useState<Tab>("home");
   const [addOpen, setAddOpen] = useState(false);
   const [premiumOpen, setPremiumOpen] = useState(false);
-  const [locked, setLocked] = useState(() => Boolean(profile?.pin));
+  const [locked, setLocked] = useState(() => {
+    try {
+      if (sessionStorage.getItem(FRESH_KEY)) {
+        sessionStorage.removeItem(FRESH_KEY);
+        return false;
+      }
+    } catch {
+      /* rien */
+    }
+    return lockPin;
+  });
   const [toast, setToast] = useState<{ msg: string; kind: "sale" | "expense" | "info"; undoId?: string } | null>(null);
 
   const showToast = (t: NonNullable<typeof toast>, ms: number) => {
@@ -161,7 +175,7 @@ function AppShell() {
 
   /* Verrouillage automatique : 5 min sans geste pour le patron, 30 min pour un vendeur */
   useEffect(() => {
-    if (!profile?.pin || locked) return;
+    if (!lockPin || locked) return;
     const limit = (isStaff ? 30 : 5) * 60_000;
     let last = Date.now();
     const touch = () => {
@@ -176,15 +190,15 @@ function AppShell() {
       evs.forEach((e) => window.removeEventListener(e, touch));
       window.clearInterval(id);
     };
-  }, [profile?.pin, locked, isStaff]);
+  }, [lockPin, locked, isStaff]);
 
   useEffect(() => {
     const secureResume = () => {
-      if (profile?.pin) setLocked(true);
+      if (lockPin) setLocked(true);
     };
     window.addEventListener(NATIVE_SECURE_RESUME, secureResume);
     return () => window.removeEventListener(NATIVE_SECURE_RESUME, secureResume);
-  }, [profile?.pin]);
+  }, [lockPin]);
 
   const onSaved = (kind: TxnType, amount: number, id: string) => {
     showToast(
@@ -204,12 +218,42 @@ function AppShell() {
     showToast({ msg: ok ? "Saisie annulée" : "Annulation refusée : demande au patron", kind: "info" }, 2400);
   };
 
+  if (suspended) {
+    return (
+      <div className="noise relative flex min-h-dvh flex-col items-center justify-center bg-ink px-8 text-center" data-testid="suspended">
+        <span className="mb-5 flex h-16 w-16 items-center justify-center rounded-3xl border border-rose/30 bg-rose/10 text-rose">
+          <Lock size={26} aria-hidden="true" />
+        </span>
+        <h1 className="font-display text-2xl font-extrabold tracking-tight">Accès suspendu par le patron</h1>
+        <p className="mt-2 max-w-xs text-sm text-muted">
+          {shopLink?.shopName ?? "La boutique"} a coupé l'accès de ce téléphone.{" "}
+          {syncStatus.pending
+            ? `${syncStatus.pending} envoi(s) en attente : ils partiront si le patron réactive ton accès.`
+            : "Tes ventes déjà envoyées sont gardées dans la boutique."}
+        </p>
+        <button
+          onClick={() =>
+            window.confirm(
+              syncStatus.pending
+                ? `Quitter la boutique ? ${syncStatus.pending} envoi(s) pas encore reçus par le patron seront perdus.`
+                : "Quitter la boutique sur ce téléphone ?",
+            ) && leaveShop()
+          }
+          className="tap mt-8 text-xs font-bold text-muted underline underline-offset-4"
+        >
+          Quitter la boutique sur ce téléphone
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="noise relative min-h-dvh bg-ink">
       <div className="pointer-events-none fixed -left-24 top-[-6rem] h-72 w-72 rounded-full bg-brand/12 blur-[100px]" />
       <div className="pointer-events-none fixed -right-28 top-1/3 h-72 w-72 rounded-full bg-mint/8 blur-[110px]" />
 
       <main className="relative mx-auto max-w-md px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
+        <SyncBadge />
         <AnimatePresence mode="wait">
           <motion.div
             key={tab}
@@ -252,7 +296,7 @@ function AppShell() {
         </AnimatePresence>
       </Suspense>
 
-      {locked && profile?.pin && <LockScreen onUnlock={() => setLocked(false)} />}
+      {locked && lockPin && <LockScreen onUnlock={() => setLocked(false)} />}
 
       <Toast
         message={toast?.msg ?? null}
@@ -265,6 +309,16 @@ function AppShell() {
 
 function Root() {
   const { launched, profile, markLaunched } = useStore();
+  /* Lien d'invitation scanné par un vendeur : ?rejoindre=CODE */
+  const [joinCode, setJoinCode] = useState<string | null>(() => {
+    const c = inviteFromUrl(window.location.href);
+    if (c) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("rejoindre");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+    return c;
+  });
 
   /* Applique la devise et le thème choisis par l'utilisateur */
   useEffect(() => {
@@ -285,13 +339,17 @@ function Root() {
   return (
     <Suspense fallback={<ScreenLoader />}>
     <AnimatePresence mode="wait">
-      {!launched && !Capacitor.isNativePlatform() ? (
+      {!profile && joinCode !== null ? (
+        <motion.div key="join" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.98 }}>
+          <JoinShop initialCode={joinCode} onCancel={() => setJoinCode(null)} />
+        </motion.div>
+      ) : !launched && !Capacitor.isNativePlatform() ? (
         <motion.div key="landing" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.98 }}>
           <Landing onStart={markLaunched} />
         </motion.div>
       ) : !profile ? (
         <motion.div key="onboarding" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.98 }}>
-          <Onboarding />
+          <Onboarding onJoin={() => setJoinCode("")} />
         </motion.div>
       ) : (
         <motion.div key="app" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>

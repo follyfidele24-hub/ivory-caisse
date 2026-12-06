@@ -10,14 +10,9 @@ import { generateBackupCode, isStrongCode, normalizeCode } from "./backupCode";
  * Activation : copier les clés du projet Firebase dans .env (voir DEPLOYMENT.md).
  */
 
-const cfg = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID as string | undefined,
-};
+import { cloudReady, firestore } from "./sync/fb";
 
-export const cloudReady = Boolean(cfg.apiKey && cfg.projectId && cfg.appId);
+export { cloudReady };
 
 export interface CloudPayload {
   txns: Txn[];
@@ -28,22 +23,7 @@ export interface CloudPayload {
   exportedAt: string;
 }
 
-async function getDb() {
-  if (!cloudReady) throw new Error("Firebase non configuré (clés manquantes dans .env)");
-  const { initializeApp, getApps } = await import("firebase/app");
-  const { getFirestore } = await import("firebase/firestore");
-  const fresh = !getApps().length;
-  const app = fresh ? initializeApp(cfg) : getApps()[0];
-  const db = getFirestore(app);
-  // Tests locaux uniquement : VITE_FIRESTORE_EMULATOR=127.0.0.1:8080 (jamais défini en prod).
-  const emu = import.meta.env.VITE_FIRESTORE_EMULATOR as string | undefined;
-  if (fresh && emu) {
-    const { connectFirestoreEmulator } = await import("firebase/firestore");
-    const [host, port] = emu.split(":");
-    connectFirestoreEmulator(db, host, Number(port));
-  }
-  return db;
-}
+const getDb = firestore;
 
 export async function backupToCloud(code: string, payload: CloudPayload): Promise<void> {
   const c = normalizeCode(code);
