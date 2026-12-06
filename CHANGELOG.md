@@ -1,5 +1,16 @@
 # Ivory Caisse — Journal des changements
 
+## 2.13.0 — Premium : payer en 2 gestes, essai 14 jours, pause sans perte
+
+- **Paiement Mobile Money dans l'app** (Wave, Orange Money, MTN, Moov) via Chariow. Premium s'active tout seul après le paiement : plus de clé à copier depuis un e-mail. Numéro prérempli depuis le reçu, e-mail facultatif, bouton « J'ai payé : vérifier maintenant ». « J'ai une clé » et WhatsApp restent en secours.
+- **Essai de 14 jours** (au lieu de 7). À la fin : ce que le commerçant a construit (ventes, montant à récupérer, vendeurs).
+- **Rappel 3 jours avant la fin** d'un abonnement payé (pas de renouvellement automatique).
+- **Boutique connectée** : l'abonnement du patron vaut pour toute l'équipe. 3 jours après la fin, la synchro se met en pause ; les vendeurs encaissent toujours, tout reste en file et repart au renouvellement.
+- Correction : au redémarrage, la boutique connectée attend la session restaurée avant de lire (sinon refus et attente de 30 s).
+- Fiabilité du paiement (après relecture indépendante) : licence retrouvée même au-delà de la 1re page, une licence par paiement (même client qui paie deux fois), vente « abandonnée » revérifiée (confirmation tardive), paiement en attente jamais oublié (carte « Vérifier / WhatsApp » avec référence), retour dans un autre navigateur expliqué au lieu de « non abouti », 8 demandes de paiement par heure au plus par adresse et par téléphone.
+- Renouveler la même formule dans les 3 derniers jours ; grâce de 3 jours aussi après un abonnement payé ; plusieurs appareils du patron ne se contredisent plus ; file d'envoi compactée pendant une pause ; alerte si la mémoire du téléphone est pleine.
+- Tests : 70 unitaires (dont 17 sur le paiement serveur), 34 règles, parcours navigateur : paiement (9), abonnement de la boutique (13), boutique connectée (21).
+
 ## 2.12.0 — boutique connectée
 
 - **Toute l'équipe sur une seule caisse, chacun sur son téléphone.** Le patron met sa boutique en ligne avec son compte Google (Premium), puis invite chaque vendeur par QR code, lien WhatsApp ou code à 8 caractères (48 h, une seule fois).

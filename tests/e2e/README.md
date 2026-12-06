@@ -18,3 +18,8 @@ VITE_FIRESTORE_EMULATOR=127.0.0.1:8080 VITE_AUTH_EMULATOR=http://127.0.0.1:9099 
 npx vite build --outDir /tmp/dist-shop && (cd /tmp/dist-shop && python3 -m http.server 4175 --bind 127.0.0.1) &
 ./tests/e2e/vider_emulateurs.sh && python3 tests/e2e/boutique_connectee.py
 ```
+
+| Script | Ce qu'il vérifie | Prérequis |
+|---|---|---|
+| `paiement_premium.py` | Achat Premium : numéro prérempli, validation, retour de paiement, Premium actif sans clé à copier (serveur simulé) | `npm run build` servi sur 4176 |
+| `abonnement_boutique.py` | Abonnement de la boutique : pause chez le patron et la vendeuse, ventes gardées en file, reprise au renouvellement, redémarrage d'un téléphone vendeur | comme `boutique_connectee.py` |

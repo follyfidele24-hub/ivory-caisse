@@ -61,11 +61,24 @@ Produits en vente (`src/lib/plans.ts`) : **`prd_n6f5a29v`** (Essentiel, 5 000 F/
 **`prd_31tyoh2f`** (Essentiel annuel, 50 000 F/an). Les anciens produits (Mensuel 2 000 F, Annuel 15 000 F,
 À vie) restent reconnus dans `netlify/lib/licenseCore.ts` pour que leurs licences continuent de marcher.
 
-## 4. Paiement direct (CinetPay) : non branché
+## 4. Paiement Mobile Money intégré (Checkout Chariow)
 
-Le paiement direct n'est pas actif sur Cloudflare (`functions/api/pay/[[path]].ts` répond « fermé »).
-Le Premium s'achète par Chariow, ou par une commande WhatsApp tant qu'un produit Chariow manque.
-L'ancienne intégration CinetPay reste dans `netlify/` comme référence.
+L'app lance le paiement, le commerçant paie en Wave / Orange Money / MTN / Moov sur la page Chariow, puis le serveur
+retrouve la licence générée et l'active sur son téléphone. Plus de clé à copier.
+
+1. Chariow → Paramètres → Développeur → ta clé API : droits **checkout.write**, **sales.read**, **licenses.read**,
+   **licenses.write** (sinon le paiement répond 403).
+2. Cloudflare → Variables and Secrets :
+   - `CHARIOW_API_KEY` (déjà en place) ;
+   - `CHECKOUT_FALLBACK_EMAIL` = ton adresse Gmail (ex. `ton.nom@gmail.com`). Quand le commerçant ne donne pas d'e-mail,
+     le reçu Chariow part à `ton.nom+<référence du paiement>@gmail.com` : tu le reçois, et chaque paiement a son propre client
+     Chariow, donc une seule licence possible (activation sans erreur).
+3. Redéploie, puis vérifie `https://ivory-caisse.pages.dev/api/pay/status` → `{"enabled":true}`.
+4. Test réel : paie 5 000 F avec ton propre numéro, reviens dans l'app : « Bienvenue dans Premium ! » doit s'afficher
+   seul en moins d'une minute.
+
+Routes : `GET /api/pay/status`, `POST /api/pay/init`, `POST /api/pay/verify` (`functions/api/pay`, logique testée dans
+`netlify/lib/checkoutCore.ts`). Une transaction n'active que le téléphone qui l'a lancée.
 
 ---
 
@@ -140,7 +153,12 @@ Fonctionnement :
 **Limites connues :**
 - Coût et poids : chaque téléphone écoute toute la boutique (ventes + variations de stock + journal). Pour une petite
   boutique c'est négligeable ; au-delà de quelques dizaines de milliers de mouvements, il faudra archiver par mois.
-- Le Premium est vérifié dans l'app, pas encore par le serveur.
+- Le Premium est vérifié dans l'app, pas encore par le serveur ; la date de fin partagée à la boutique (`premiumUntil`) est écrite par l'app du patron.
+- Abonnement de la boutique : 3 jours après la fin, la synchro se met en pause sur tous les téléphones (rien n'est perdu, tout repart au renouvellement).
+  La date publiée ne recule jamais (pour que deux appareils du patron ne se contredisent pas) : un remboursement ou une
+  licence annulée ne raccourcit pas la boutique avant la date initiale. La pause dépend aussi de l'heure de chaque téléphone.
+- Paiement : la page Chariow s'ouvre hors de l'APK ; après paiement, le commerçant revient dans l'app (vérification
+  automatique au retour, carte « Paiement en attente » sinon).
 - Dans l'APK Android, la fenêtre Google ne s'ouvre pas. Le patron se connecte depuis le navigateur
 (téléphone ou PC) ; les vendeurs peuvent rejoindre depuis l'APK comme depuis le navigateur.
 
