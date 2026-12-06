@@ -1,17 +1,102 @@
 rules_version = '2';
-// Ivory Caisse — sauvegardes cloud (à publier dans la console Firebase → Firestore → Règles).
-// Sans compte, le code de sauvegarde est le seul secret : on peut lire un document si on
-// connaît son code exact, jamais lister la collection. Les écritures exigent un code fort.
+// Ivory Caisse — règles Firestore (à publier dans la console Firebase → Firestore → Règles).
+// Tests : npm run test:rules (émulateur).
 service cloud.firestore {
   match /databases/{db}/documents {
+
+    // ---------- Sauvegardes par code (étape 1) ----------
+    // Sans compte, le code de sauvegarde est le seul secret : lecture par code exact, jamais de liste.
     match /backups/{code} {
       allow get: if true;
       allow list: if false;
       allow create, update: if code.matches('^IVC-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$')
         && request.resource.data.keys().hasOnly(['txns', 'debts', 'products', 'sellers', 'shop', 'exportedAt']);
-      // Suppression interdite : sans compte, on ne peut pas prouver qui supprime.
-      // Un intrus qui devinerait un ancien code pourrait sinon effacer la seule copie d'un commerçant.
+      // Suppression interdite : un intrus qui devinerait un ancien code pourrait effacer la seule copie.
       allow delete: if false;
+    }
+
+    // ---------- Boutique connectée ----------
+    function signedIn() { return request.auth != null; }
+    function shopPath(s) { return /databases/$(db)/documents/shops/$(s); }
+    function isOwner(s) { return signedIn() && get(shopPath(s)).data.ownerUid == request.auth.uid; }
+    function memberPath(s) { return /databases/$(db)/documents/shops/$(s)/members/$(request.auth.uid); }
+    // Vendeur actif : membre « staff » dont la fiche d'accès (tenue par le patron) est active.
+    function activeStaff(s) {
+      let m = get(memberPath(s)).data;
+      let st = /databases/$(db)/documents/shops/$(s)/items/$('staff~' + m.name);
+      return m.role == 'staff' && exists(st) && get(st).data.v.active == true;
+    }
+    function canUse(s) { return isOwner(s) || (signedIn() && exists(memberPath(s)) && activeStaff(s)); }
+
+    match /shops/{s} {
+      allow get: if canUse(s);
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['name', 'currency', 'ownerUid', 'created']);
+      allow update: if isOwner(s) && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.keys().hasOnly(['name', 'currency', 'ownerUid', 'created']);
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow get: if isOwner(s) || (signedIn() && request.auth.uid == uid);
+        allow list: if isOwner(s);
+        // Le patron crée sa propre fiche, éventuellement dans le même lot que la boutique.
+        allow create: if signedIn() && uid == request.auth.uid && (
+          (request.resource.data.role == 'owner'
+            && getAfter(shopPath(s)).data.ownerUid == request.auth.uid
+            && request.resource.data.keys().hasOnly(['role', 'name', 'joined']))
+          ||
+          // Un vendeur rejoint avec une invitation valide, consommée dans le même lot.
+          (request.resource.data.role == 'staff'
+            && request.resource.data.keys().hasOnly(['role', 'name', 'invite', 'joined'])
+            && joinOk(s, request.resource.data.invite, request.resource.data.name))
+        );
+        allow update: if false;
+        allow delete: if isOwner(s);
+      }
+
+      match /items/{key} {
+        allow read: if canUse(s);
+        allow create: if canUse(s) && validItem(key) && kindAllowed(s, request.resource.data.kind);
+        // Les éléments « ajout seul » ne changent jamais ; les autres se remplacent (y compris marque de suppression).
+        allow update: if canUse(s) && validItem(key) && kindAllowed(s, request.resource.data.kind)
+          && request.resource.data.kind == resource.data.kind
+          && request.resource.data.kind in ['txn', 'product', 'debt', 'staff', 'rules'];
+        allow delete: if false;
+      }
+    }
+
+    function validItem(key) {
+      let d = request.resource.data;
+      return d.kind in ['txn', 'product', 'stock', 'debt', 'dmove', 'journal', 'closure', 'staff', 'rules']
+        && d.id is string && key == d.kind + '~' + d.id
+        && d.u is number && d.by == request.auth.uid
+        && d.keys().hasOnly(['kind', 'id', 'v', 'u', 'by', 'del']);
+    }
+    function kindAllowed(s, kind) {
+      return isOwner(s) || kind in ['txn', 'stock', 'debt', 'dmove', 'journal', 'closure'];
+    }
+
+    // ---------- Invitations ----------
+    function invitePath(code) { return /databases/$(db)/documents/invites/$(code); }
+    function joinOk(s, code, name) {
+      let inv = get(invitePath(code)).data;
+      let after = getAfter(invitePath(code)).data;
+      return inv.shopId == s && inv.name == name && inv.used == false && inv.expires > request.time.toMillis()
+        && after.used == true && after.usedBy == request.auth.uid;
+    }
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if isOwner(request.resource.data.shopId)
+        && request.resource.data.keys().hasOnly(['shopId', 'name', 'expires', 'used'])
+        && request.resource.data.used == false && !request.resource.data.name.matches('.*[/~].*');
+      // Consommée seulement par celui qui devient membre dans le même lot.
+      allow update: if signedIn() && resource.data.used == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'usedBy'])
+        && request.resource.data.used == true && request.resource.data.usedBy == request.auth.uid
+        && existsAfter(/databases/$(db)/documents/shops/$(resource.data.shopId)/members/$(request.auth.uid));
+      allow delete: if isOwner(resource.data.shopId);
     }
   }
 }
