@@ -118,7 +118,7 @@ function AppShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.licenseKey]);
 
-  /* ---------- Retour de paiement CinetPay (ou paiement resté en attente) ---------- */
+  /* ---------- Retour de paiement Chariow (ou paiement resté en attente) ---------- */
   useEffect(() => {
     const url = new URL(window.location.href);
     const fromUrl = url.searchParams.get("paiement") === "retour" ? url.searchParams.get("tx") : null;
@@ -133,13 +133,19 @@ function AppShell() {
     if (fromUrl) showToast({ msg: "Vérification de ton paiement…", kind: "info" }, 6000);
     let alive = true;
     (async () => {
-      /* CinetPay peut mettre quelques secondes à confirmer : 4 essais espacés */
-      for (let i = 0; i < 4 && alive; i++) {
+      /* La licence peut mettre quelques secondes à être générée : 6 essais espacés */
+      for (let i = 0; i < 6 && alive; i++) {
         const r = await verifyPayment(tx);
         if (!alive) return;
         if (r.status === "paid") {
           clearPending();
-          updateProfile({ plan: r.plan, premiumUntil: r.until, lastPaymentTx: tx });
+          /* La clé de licence est gardée : elle sert aux revérifications (remboursement, expiration) */
+          updateProfile({
+            plan: r.plan,
+            premiumUntil: r.until,
+            lastPaymentTx: tx,
+            ...(r.key ? { licenseKey: r.key.toUpperCase().replace(/\s+/g, ""), licenseCheckedAt: Date.now() } : {}),
+          });
           setPremiumStep("success");
           setPremiumOpen(true);
           showToast(

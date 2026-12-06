@@ -8,6 +8,8 @@ export interface Env {
   IVORY_KV: KVNamespace;
   CHARIOW_API_KEY?: string;
   CHARIOW_API_BASE?: string;
+  CHECKOUT_FALLBACK_EMAIL?: string;
+  PUBLIC_ORIGIN?: string;
 }
 export const CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
