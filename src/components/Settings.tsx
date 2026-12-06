@@ -36,6 +36,7 @@ import { buildBackup, daysSinceBackup, readBackup, saveBackup, type BackupFile }
 import type { ThemeMode } from "../lib/store";
 import { PLAN_LABEL, useStore, weakPin } from "../lib/store";
 import TeamCard from "./TeamCard";
+import ShopCard from "./ShopCard";
 import { Avatar, BrandMark, Btn, Sheet, Toast } from "./ui";
 import CurrencyPicker from "./CurrencyPicker";
 import Legal, { type LegalDoc } from "./Legal";
@@ -438,6 +439,7 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
 
       {/* Mon équipe : accès vendeurs, règles, contrôle */}
       <p className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-muted">Mon équipe</p>
+      <ShopCard onPremium={onPremium} notify={showToast} />
       <TeamCard onPremium={onPremium} notify={showToast} />
 
       {/* Mon reçu (Premium) : coordonnées et message sur les reçus PDF et images */}

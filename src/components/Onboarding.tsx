@@ -5,7 +5,7 @@ import { useStore } from "../lib/store";
 import { Btn } from "./ui";
 import CurrencyPicker from "./CurrencyPicker";
 
-export default function Onboarding() {
+export default function Onboarding({ onJoin }: { onJoin?: () => void }) {
   const { completeOnboarding } = useStore();
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
@@ -87,6 +87,11 @@ export default function Onboarding() {
                 <Btn className="w-full py-4 text-base" disabled={!steps[step].valid} onClick={() => setStep(step + 1)}>
                   Continuer <ArrowRight size={18} />
                 </Btn>
+                {step === 0 && onJoin && (
+                  <button onClick={onJoin} className="tap mt-4 w-full text-center text-sm font-bold text-muted underline underline-offset-4">
+                    Je suis vendeur : rejoindre la boutique de mon patron
+                  </button>
+                )}
               </div>
             </motion.div>
           ) : step === 2 ? (

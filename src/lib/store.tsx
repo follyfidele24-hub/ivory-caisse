@@ -1,5 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { DAY, startOfDay, uid } from "./format";
+import { EMPTY_SLICE, useShopSync } from "./sync/useShopSync";
+import type { ShopLink } from "./sync/link";
+import { connectOwner, createInvite, type Invite, type JoinResult, type SyncStatus } from "./sync/shop";
+import { validStaffName } from "./sync/invite";
 
 export type TxnType = "sale" | "expense";
 
@@ -334,12 +338,26 @@ interface StoreShape {
   importAll: (d: { txns: Txn[]; debts: Debt[]; products?: Product[]; sellers?: string[] }) => void;
   resetData: () => void;
   resetAll: () => void;
+  /* ---- boutique connectée ---- */
+  /** Lien de ce téléphone avec une boutique en ligne (null = caisse seule sur ce téléphone) */
+  shopLink: ShopLink | null;
+  syncStatus: SyncStatus;
+  /** Téléphone vendeur dont l'accès a été coupé par le patron */
+  suspended: boolean;
+  /** Patron : connexion Google et mise en ligne de la boutique (Premium) */
+  connectShop: () => Promise<Res & { created?: boolean }>;
+  /** Patron : crée l'accès (si besoin) et une invitation pour ce prénom */
+  inviteStaff: (name: string) => Promise<{ ok: true; invite: Invite } | { ok: false; why: string }>;
+  /** Vendeur : termine l'arrivée dans la boutique avec le PIN choisi sur ce téléphone */
+  finishJoin: (j: JoinResult, pin: string) => void;
+  /** Détache ce téléphone de la boutique (le patron garde ses données locales, un vendeur repart à zéro) */
+  leaveShop: () => void;
 }
 
 const KEY = "ivorycaisse_v4";
 const ACTOR_KEY = "ivorycaisse_actor";
 
-interface Persisted {
+export interface Persisted {
   launched: boolean;
   profile: Profile | null;
   txns: Txn[];
@@ -542,10 +560,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const sortedStaff = [...state.staff].sort((a, b) => a.created - b.created);
   const staffAllowed = (name: string) => !effFree || sortedStaff.findIndex((x) => x.name === name) < FREE_STAFF;
 
+  const sync = useShopSync(state, setState);
+  const link = sync.link;
+  /* Téléphone vendeur d'une boutique connectée : toujours en mode vendeur, à son nom */
+  const linkedStaff = link?.role === "staff" ? (link.member ?? null) : null;
+  const myEntry = linkedStaff ? state.staff.find((x) => x.name === linkedStaff) : undefined;
+  const suspended = Boolean(linkedStaff && (sync.status.denied || (myEntry && !myEntry.active)));
+
   const rolesOn = Boolean(state.profile?.pin) && state.staff.some((x) => x.active);
   /* Un nom de vendeur retiré ou désactivé ne garde aucun droit */
-  const isStaff = rolesOn && actor !== null && state.staff.some((x) => x.name === actor && x.active) && staffAllowed(actor);
-  const who = isStaff ? actor! : OWNER;
+  const isStaff = linkedStaff !== null || (rolesOn && actor !== null && state.staff.some((x) => x.name === actor && x.active) && staffAllowed(actor));
+  const who = linkedStaff ?? (isStaff ? actor! : OWNER);
 
   const api = useMemo<StoreShape>(() => {
     /** Ajoute une ligne au journal (append-only, plafonné aux JOURNAL_MAX dernières) */
@@ -581,11 +606,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       closures: state.closures,
       rules: state.rules,
       rolesOn,
-      actor: isStaff ? actor : null,
+      actor: linkedStaff ?? (isStaff ? actor : null),
       isStaff,
-      actorName: isStaff ? actor! : state.profile?.name?.split(" ")[0] || OWNER,
+      actorName: linkedStaff ?? (isStaff ? actor! : state.profile?.name?.split(" ")[0] || OWNER),
 
       login: (target, pin) => {
+        if (linkedStaff) {
+          /* Téléphone vendeur : seul son propre PIN ouvre la caisse, jamais un accès patron */
+          if (target !== linkedStaff || !link?.pin || pin !== link.pin) return false;
+          setState((s) => ({ ...s, journal: [{ id: uid(), ts: Date.now(), who: target, staff: true, action: "login", text: `Connexion de ${target}` }, ...s.journal] }));
+          return true;
+        }
         if (target === null) {
           if (pin !== state.profile?.pin) return false;
           setActor(null);
@@ -925,6 +956,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           };
         }),
       importAll: (d) =>
+        link ? denied("Restaurer une sauvegarde est impossible quand la boutique est connectée") :
         ownerOnly("restaurer une sauvegarde", () =>
           setState((s) => ({
             ...s,
@@ -936,6 +968,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           })),
         ),
       resetData: () =>
+        link ? denied("Effacer les données est impossible quand la boutique est connectée : elles sont partagées") :
         ownerOnly("effacer les données", () =>
           setState((s) => ({
             ...s,
@@ -950,12 +983,88 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ),
       resetAll: () =>
         ownerOnly("réinitialiser l'app", () => {
+          /* Le téléphone quitte d'abord la boutique : on n'efface que sa copie locale */
+          if (link) sync.detach();
           setActor(null);
           setState({ ...EMPTY, launched: true });
         }),
+
+      shopLink: link,
+      syncStatus: sync.status,
+      suspended,
+      connectShop: async () => {
+        if (isStaff) return { ok: false, why: "Réservé au patron" };
+        if (link) return { ok: true, created: false };
+        if (effFree) return { ok: false, why: "premium" };
+        const p = state.profile;
+        if (!p) return { ok: false, why: "Profil manquant" };
+        try {
+          const r = await connectOwner(p.shop || "Ma boutique", p.currency ?? "XOF", p.name || OWNER);
+          const l: ShopLink = { shopId: r.shopId, uid: r.uid, role: "owner", shopName: r.shopName };
+          if (r.created) {
+            sync.attach(l, "upload");
+          } else {
+            /* 2e appareil du patron : les données de la boutique remplacent celles de ce téléphone */
+            setState((s) => ({ ...s, ...EMPTY_SLICE }));
+            sync.attach(l, EMPTY_SLICE);
+          }
+          setState((s) => ({ ...s, journal: log(s, "data", r.created ? "Boutique mise en ligne" : "Téléphone relié à la boutique") }));
+          return { ok: true, created: r.created };
+        } catch (e) {
+          const code = (e as { code?: string }).code ?? "";
+          if (code.includes("popup-closed") || code.includes("cancelled-popup")) return { ok: false, why: "Connexion annulée" };
+          if (code.includes("popup-blocked")) return { ok: false, why: "Le navigateur a bloqué la fenêtre Google : autorise les fenêtres pour ce site" };
+          if (code.includes("operation-not-supported") || code.includes("unauthorized-domain"))
+            return { ok: false, why: "Connexion Google indisponible ici : ouvre ivory-caisse.pages.dev dans ton navigateur" };
+          return { ok: false, why: e instanceof Error ? e.message : "Connexion impossible" };
+        }
+      },
+      inviteStaff: async (name) => {
+        if (isStaff || link?.role !== "owner") return { ok: false, why: "Réservé au patron, boutique connectée" };
+        const n = name.trim();
+        if (!validStaffName(n)) return { ok: false, why: "Prénom invalide (2 lettres minimum, sans / ni ~)" };
+        if (n.toLowerCase() === OWNER.toLowerCase()) return { ok: false, why: "Choisis un autre prénom" };
+        const existing = state.staff.find((x) => x.name.toLowerCase() === n.toLowerCase());
+        const finalName = existing?.name ?? n;
+        if (!existing) {
+          setState((s) => ({
+            ...s,
+            staff: [...s.staff, { name: finalName, pin: "", active: true, created: Date.now() }],
+            sellers: s.sellers.includes(finalName) ? s.sellers : [...s.sellers, finalName],
+            journal: log(s, "team", `Invitation envoyée à ${finalName}`),
+          }));
+        } else if (!existing.active) {
+          return { ok: false, why: `${finalName} est suspendu : réactive son accès d'abord` };
+        }
+        try {
+          return { ok: true, invite: await createInvite(link.shopId, finalName) };
+        } catch (e) {
+          return { ok: false, why: e instanceof Error ? e.message : "Invitation impossible" };
+        }
+      },
+      finishJoin: (j, pin) => {
+        const now = Date.now();
+        const base: Persisted = {
+          ...EMPTY,
+          launched: true,
+          profile: { name: j.name, shop: j.shopName, currency: j.currency, plan: "pro", created: now, pin, trialStart: 1, trialEndSeen: true },
+          staff: [{ name: j.name, pin, active: true, created: now }],
+          sellers: [j.name],
+        };
+        setState(base);
+        sync.attach({ shopId: j.shopId, uid: j.uid, role: "staff", member: j.name, shopName: j.shopName, pin }, base);
+      },
+      leaveShop: () => {
+        const wasStaff = link?.role === "staff";
+        sync.detach();
+        if (wasStaff) {
+          setActor(null);
+          setState({ ...EMPTY, launched: true });
+        }
+      },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, actor, rolesOn, isStaff, who, trial.active, trial.daysLeft]);
+  }, [state, actor, rolesOn, isStaff, who, trial.active, trial.daysLeft, link, sync.status, suspended]);
 
   return <StoreCtx.Provider value={api}>{children}</StoreCtx.Provider>;
 }

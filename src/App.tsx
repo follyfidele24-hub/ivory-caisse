@@ -12,6 +12,8 @@ import Dashboard from "./components/Dashboard";
 import AddTxn from "./components/AddTxn";
 import { ping } from "./lib/stats";
 import StaffHome from "./components/StaffHome";
+import SyncBadge from "./components/SyncBadge";
+import { inviteFromUrl } from "./lib/sync/invite";
 
 /* Écrans chargés à la demande : l'app démarre plus vite en 3G */
 const Landing = lazy(() => import("./components/Landing"));
@@ -21,6 +23,7 @@ const Debts = lazy(() => import("./components/Debts"));
 const Reports = lazy(() => import("./components/Reports"));
 const Settings = lazy(() => import("./components/Settings"));
 const Premium = lazy(() => import("./components/Premium"));
+const JoinShop = lazy(() => import("./components/JoinShop"));
 
 function ScreenLoader() {
   return (
@@ -42,7 +45,7 @@ import BottomNav, { type Tab } from "./components/BottomNav";
 import { Toast } from "./components/ui";
 
 function AppShell() {
-  const { profile, deleteTxn, updateProfile, setPlan, isStaff, paidPlan, trial } = useStore();
+  const { profile, deleteTxn, updateProfile, setPlan, isStaff, paidPlan, trial, suspended, shopLink, leaveShop } = useStore();
 
   /* Statistiques anonymes (coupables dans Réglages) */
   useEffect(() => {
@@ -204,12 +207,30 @@ function AppShell() {
     showToast({ msg: ok ? "Saisie annulée" : "Annulation refusée : demande au patron", kind: "info" }, 2400);
   };
 
+  if (suspended) {
+    return (
+      <div className="noise relative flex min-h-dvh flex-col items-center justify-center bg-ink px-8 text-center" data-testid="suspended">
+        <h1 className="font-display text-2xl font-extrabold tracking-tight">Accès suspendu par le patron</h1>
+        <p className="mt-2 max-w-xs text-sm text-muted">
+          {shopLink?.shopName ?? "La boutique"} a coupé l'accès de ce téléphone. Tes ventes déjà faites sont gardées dans la boutique.
+        </p>
+        <button
+          onClick={() => window.confirm("Quitter la boutique sur ce téléphone ?") && leaveShop()}
+          className="tap mt-8 text-xs font-bold text-muted underline underline-offset-4"
+        >
+          Quitter la boutique sur ce téléphone
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="noise relative min-h-dvh bg-ink">
       <div className="pointer-events-none fixed -left-24 top-[-6rem] h-72 w-72 rounded-full bg-brand/12 blur-[100px]" />
       <div className="pointer-events-none fixed -right-28 top-1/3 h-72 w-72 rounded-full bg-mint/8 blur-[110px]" />
 
       <main className="relative mx-auto max-w-md px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
+        <SyncBadge />
         <AnimatePresence mode="wait">
           <motion.div
             key={tab}
@@ -265,6 +286,16 @@ function AppShell() {
 
 function Root() {
   const { launched, profile, markLaunched } = useStore();
+  /* Lien d'invitation scanné par un vendeur : ?rejoindre=CODE */
+  const [joinCode, setJoinCode] = useState<string | null>(() => {
+    const c = inviteFromUrl(window.location.href);
+    if (c) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("rejoindre");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+    return c;
+  });
 
   /* Applique la devise et le thème choisis par l'utilisateur */
   useEffect(() => {
@@ -285,13 +316,17 @@ function Root() {
   return (
     <Suspense fallback={<ScreenLoader />}>
     <AnimatePresence mode="wait">
-      {!launched && !Capacitor.isNativePlatform() ? (
+      {!profile && joinCode !== null ? (
+        <motion.div key="join" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.98 }}>
+          <JoinShop initialCode={joinCode} onCancel={() => setJoinCode(null)} />
+        </motion.div>
+      ) : !launched && !Capacitor.isNativePlatform() ? (
         <motion.div key="landing" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.98 }}>
           <Landing onStart={markLaunched} />
         </motion.div>
       ) : !profile ? (
         <motion.div key="onboarding" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.98 }}>
-          <Onboarding />
+          <Onboarding onJoin={() => setJoinCode("")} />
         </motion.div>
       ) : (
         <motion.div key="app" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>

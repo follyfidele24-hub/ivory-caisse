@@ -8,7 +8,7 @@
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const STRONG = /^IVC-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/;
 
-function randomChars(n: number): string {
+export function randomChars(n: number): string {
   // Rejet des octets >= 248 (8 × 31) : chaque caractère est équiprobable.
   const limit = 256 - (256 % ALPHABET.length);
   let out = "";
