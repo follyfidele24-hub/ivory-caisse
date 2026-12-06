@@ -1,5 +1,14 @@
 # Ivory Caisse — Journal des changements
 
+## 2.13.0 — Premium : payer en 2 gestes, essai 14 jours, pause sans perte
+
+- **Paiement Mobile Money dans l'app** (Wave, Orange Money, MTN, Moov) via Chariow. Premium s'active tout seul après le paiement : plus de clé à copier depuis un e-mail. Numéro prérempli depuis le reçu, e-mail facultatif, bouton « J'ai payé : vérifier maintenant ». « J'ai une clé » et WhatsApp restent en secours.
+- **Essai de 14 jours** (au lieu de 7). À la fin : ce que le commerçant a construit (ventes, montant à récupérer, vendeurs).
+- **Rappel 3 jours avant la fin** d'un abonnement payé (pas de renouvellement automatique).
+- **Boutique connectée** : l'abonnement du patron vaut pour toute l'équipe. 3 jours après la fin, la synchro se met en pause ; les vendeurs encaissent toujours, tout reste en file et repart au renouvellement.
+- Correction : au redémarrage, la boutique connectée attend la session restaurée avant de lire (sinon refus et attente de 30 s).
+- Tests : 62 unitaires (dont 13 sur le paiement serveur), 33 règles, parcours navigateur : paiement (5), abonnement de la boutique (14), boutique connectée (21).
+
 ## 2.12.0 — boutique connectée
 
 - **Toute l'équipe sur une seule caisse, chacun sur son téléphone.** Le patron met sa boutique en ligne avec son compte Google (Premium), puis invite chaque vendeur par QR code, lien WhatsApp ou code à 8 caractères (48 h, une seule fois).

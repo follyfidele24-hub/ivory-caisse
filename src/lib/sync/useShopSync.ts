@@ -59,8 +59,10 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
   const inflight = useRef(new Set<string>());
   const deniedRef = useRef(false);
   const [retryTick, setRetryTick] = useState(0);
-  /** Date de fin du Premium publiée par le patron sur la fiche boutique (undefined = pas encore lue) */
+  /** Date de fin du Premium publiée par le patron sur la fiche boutique (undefined = pas publiée) */
   const [shopUntil, setShopUntil] = useState<number | null | undefined>(undefined);
+  /** La fiche boutique a été lue au moins une fois */
+  const [shopRead, setShopRead] = useState(false);
   const allowed = link?.role === "staff" ? shopSyncAllowed(shopUntil) : ownerAllowed;
 
   // Fiche boutique (fin du Premium), suivie même quand la synchro est en pause, pour reprendre seule
@@ -68,7 +70,12 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
     if (!link) return;
     let stop: (() => void) | null = null;
     let alive = true;
-    watchShop(link.shopId, (s) => alive && setShopUntil(s.premiumUntil))
+    setShopRead(false);
+    watchShop(link.shopId, (s) => {
+      if (!alive) return;
+      setShopUntil(s.premiumUntil);
+      setShopRead(true);
+    })
       .then((fn) => (alive ? (stop = fn) : fn()))
       .catch(() => undefined);
     return () => {
@@ -209,6 +216,7 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
     link,
     status: { ...status, pending: outbox?.length ?? 0, paused: Boolean(link) && !allowed, ...(link && !allowed ? { online: false } : {}) },
     shopUntil,
+    shopRead,
     localUpdate,
     attach,
     detach,

@@ -579,9 +579,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   /* Le patron publie la fin de son Premium sur la fiche boutique : les téléphones vendeurs la suivent */
   useEffect(() => {
-    if (link?.role !== "owner" || sync.shopUntil === undefined || sync.shopUntil === ownerUntil) return;
+    if (link?.role !== "owner" || !sync.shopRead || sync.shopUntil === ownerUntil) return;
     publishShopPremium(link.shopId, ownerUntil).catch(() => undefined);
-  }, [link, ownerUntil, sync.shopUntil]);
+  }, [link, ownerUntil, sync.shopUntil, sync.shopRead]);
   /* Téléphone vendeur d'une boutique connectée : toujours en mode vendeur, à son nom */
   const linkedStaff = link?.role === "staff" ? (link.member ?? null) : null;
   const myEntry = linkedStaff ? state.staff.find((x) => x.name === linkedStaff) : undefined;
