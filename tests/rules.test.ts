@@ -46,12 +46,21 @@ describe("propriétaire", () => {
     for (const k of ["txn", "product", "debt", "staff", "rules", "stock", "dmove", "journal", "closure"])
       await assertSucceeds(setDoc(doc(db, `shops/${S}/items/${k}~x1`), item(k, "x1", { a: 1 }, "owner")));
   });
+  test("vérifie si sa boutique existe avant de la créer (document absent)", async () => {
+    await assertSucceeds(getDoc(doc(as("newowner"), "shops/s-newowner")));
+  });
   test("crée sa boutique et sa fiche membre dans le même lot", async () => {
     const db = as("newowner");
     const b = writeBatch(db);
-    b.set(doc(db, "shops/shop2"), { name: "Boutique", currency: "XOF", ownerUid: "newowner", created: 1 });
-    b.set(doc(db, "shops/shop2/members/newowner"), { role: "owner", name: "Kouassi", joined: 1 });
+    b.set(doc(db, "shops/s-newowner"), { name: "Boutique", currency: "XOF", ownerUid: "newowner", created: 1 });
+    b.set(doc(db, "shops/s-newowner/members/newowner"), { role: "owner", name: "Kouassi", joined: 1 });
     await assertSucceeds(b.commit());
+  });
+  test("ne peut pas créer une boutique sous un identifiant qui n'est pas le sien", async () => {
+    await assertFails(setDoc(doc(as("newowner"), "shops/s-quelquun"), { name: "X", currency: "XOF", ownerUid: "newowner", created: 1 }));
+  });
+  test("ne lit pas la boutique absente d'un autre", async () => {
+    await assertFails(getDoc(doc(as("intrus"), "shops/s-newowner")));
   });
   test("ne peut pas créer une boutique au nom d'un autre", async () => {
     await assertFails(setDoc(doc(as("intrus"), "shops/shop3"), { name: "X", currency: "XOF", ownerUid: "owner", created: 1 }));

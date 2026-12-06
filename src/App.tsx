@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { StoreProvider, useStore, type TxnType } from "./lib/store";
+import { FRESH_KEY, StoreProvider, useStore, type TxnType } from "./lib/store";
 import { fmtF } from "./lib/format";
 import { setCurrency } from "./lib/currency";
 import { applyTheme } from "./lib/themes";
 import { NATIVE_SECURE_RESUME } from "./lib/native";
 import { Capacitor } from "@capacitor/core";
+import { Lock } from "lucide-react";
 import { clearPending, getPending, recheckLicense, verifyPayment } from "./lib/payments";
 import { longDate } from "./lib/format";
 import Dashboard from "./components/Dashboard";
@@ -58,7 +59,17 @@ function AppShell() {
   const [tab, setTab] = useState<Tab>("home");
   const [addOpen, setAddOpen] = useState(false);
   const [premiumOpen, setPremiumOpen] = useState(false);
-  const [locked, setLocked] = useState(() => Boolean(profile?.pin));
+  const [locked, setLocked] = useState(() => {
+    try {
+      if (sessionStorage.getItem(FRESH_KEY)) {
+        sessionStorage.removeItem(FRESH_KEY);
+        return false;
+      }
+    } catch {
+      /* rien */
+    }
+    return Boolean(profile?.pin);
+  });
   const [toast, setToast] = useState<{ msg: string; kind: "sale" | "expense" | "info"; undoId?: string } | null>(null);
 
   const showToast = (t: NonNullable<typeof toast>, ms: number) => {
@@ -210,6 +221,9 @@ function AppShell() {
   if (suspended) {
     return (
       <div className="noise relative flex min-h-dvh flex-col items-center justify-center bg-ink px-8 text-center" data-testid="suspended">
+        <span className="mb-5 flex h-16 w-16 items-center justify-center rounded-3xl border border-rose/30 bg-rose/10 text-rose">
+          <Lock size={26} aria-hidden="true" />
+        </span>
         <h1 className="font-display text-2xl font-extrabold tracking-tight">Accès suspendu par le patron</h1>
         <p className="mt-2 max-w-xs text-sm text-muted">
           {shopLink?.shopName ?? "La boutique"} a coupé l'accès de ce téléphone. Tes ventes déjà faites sont gardées dans la boutique.

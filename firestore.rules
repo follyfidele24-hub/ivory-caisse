@@ -28,10 +28,13 @@ service cloud.firestore {
     }
     function canUse(s) { return isOwner(s) || (signedIn() && exists(memberPath(s)) && activeStaff(s)); }
 
+    // La boutique d'un patron a pour identifiant « s-<son uid> » : il peut vérifier qu'elle existe avant de la créer.
+    function ownShopId(s) { return signedIn() && s == 's-' + request.auth.uid; }
+
     match /shops/{s} {
-      allow get: if canUse(s);
+      allow get: if ownShopId(s) || canUse(s);
       allow list: if false;
-      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid
+      allow create: if ownShopId(s) && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.keys().hasOnly(['name', 'currency', 'ownerUid', 'created']);
       allow update: if isOwner(s) && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.keys().hasOnly(['name', 'currency', 'ownerUid', 'created']);

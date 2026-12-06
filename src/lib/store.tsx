@@ -356,6 +356,8 @@ interface StoreShape {
 
 const KEY = "ivorycaisse_v4";
 const ACTOR_KEY = "ivorycaisse_actor";
+/** Posé quand un vendeur vient de choisir son PIN : la caisse s'ouvre sans demander le PIN tout de suite. */
+export const FRESH_KEY = "ivorycaisse_fresh_join";
 
 export interface Persisted {
   launched: boolean;
@@ -740,7 +742,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         const id = uid();
         const row: Txn = isStaff
-          ? { ...t, id, by: actor!, seller: t.type === "sale" ? actor! : undefined, review }
+          ? { ...t, id, by: who, seller: t.type === "sale" ? who : undefined, review }
           : { ...t, id };
         setState((s) => ({
           ...s,
@@ -754,7 +756,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!t) return false;
         const override = ownerOk(opts?.ownerPin);
         if (isStaff && !override) {
-          const st = cancelStatus(t, actor!, state.journal, state.rules);
+          const st = cancelStatus(t, who, state.journal, state.rules);
           if (!st.ok) {
             denied(`Annulation refusée : ${t.note || t.category} (${money(t.amount)})`);
             return false;
@@ -796,7 +798,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const sellable = items.some((it) => it.qty > 0 && (state.products.find((p) => p.id === it.id)?.stock ?? 0) > 0);
         if (!sellable) return null;
         const id = uid();
-        const by = isStaff ? actor! : undefined;
+        const by = isStaff ? who : undefined;
         setState((s) => {
           const lines: TxnItem[] = [];
           for (const it of items) {
@@ -870,7 +872,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ...s,
             debts: s.debts.map((d) => {
               if (d.id !== debtId) return d;
-              const move: DebtMove = { id: uid(), amount, note, ts: Date.now(), by: isStaff ? actor! : undefined };
+              const move: DebtMove = { id: uid(), amount, note, ts: Date.now(), by: isStaff ? who : undefined };
               return kind === "entry" ? { ...d, entries: [move, ...d.entries] } : { ...d, payments: [move, ...d.payments] };
             }),
             journal: d0 ? log(s, "debt", `${kind === "entry" ? "Crédit ajouté" : "Remboursement reçu"} : ${d0.name}${note ? ` (${note})` : ""}`, amount) : s.journal,
@@ -913,7 +915,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const p = s.products.find((x) => x.id === id);
           if (!p || qty <= 0 || p.stock <= 0) return s;
           qty = Math.min(qty, p.stock);
-          const by = isStaff ? actor! : undefined;
+          const by = isStaff ? who : undefined;
           const txn: Txn = {
             id: uid(),
             type: "sale",
@@ -1053,6 +1055,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         };
         setState(base);
         sync.attach({ shopId: j.shopId, uid: j.uid, role: "staff", member: j.name, shopName: j.shopName, pin }, base);
+        /* Elle vient de choisir son PIN : pas de verrou à l'ouverture de la caisse */
+        try {
+          sessionStorage.setItem(FRESH_KEY, "1");
+        } catch {
+          /* rien */
+        }
       },
       leaveShop: () => {
         const wasStaff = link?.role === "staff";
