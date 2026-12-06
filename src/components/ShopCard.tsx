@@ -101,7 +101,20 @@ export default function ShopCard({ onPremium, notify }: { onPremium: () => void;
           </Btn>
         )}
 
-        {shopLink?.role === "owner" && (
+        {shopLink?.role === "owner" && syncStatus.paused && (
+          <div className="mt-4 rounded-2xl border border-gold/40 bg-gold/10 p-3.5" data-testid="shop-paused">
+            <p className="text-sm font-bold">Ta boutique connectée est en pause</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Ton Premium est terminé. Tes vendeurs continuent d'encaisser ; leurs ventes t'attendent sur leurs téléphones
+              {syncStatus.pending ? ` (et ${syncStatus.pending} envoi(s) sur celui-ci)` : ""}. Tout arrive dès que tu renouvelles.
+            </p>
+            <Btn className="mt-3 w-full" onClick={onPremium}>
+              Renouveler le Premium
+            </Btn>
+          </div>
+        )}
+
+        {shopLink?.role === "owner" && !syncStatus.paused && (
           <>
             <Btn variant="mint" className="mt-4 w-full" onClick={() => setInviteOpen(true)}>
               <UserPlus size={15} /> Inviter un vendeur

@@ -12,7 +12,8 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { applyRemote, applyStock, diffState, itemKey, stockTotals, type Item, type SyncSlice } from "./engine";
 import { loadLink, saveLink, type ShopLink } from "./link";
-import { listenItems, writeItem, type SyncStatus } from "./shop";
+import { listenItems, watchShop, writeItem, type SyncStatus } from "./shop";
+import { shopSyncAllowed } from "../premium";
 
 export interface SyncState {
   outbox: Item[];
@@ -45,7 +46,11 @@ const seed = (): string => {
 };
 const sendKey = (i: Item) => `${itemKey(i)}|${i.u}|${i.del ? 1 : 0}`;
 
-export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<SetStateAction<S>>) {
+/**
+ * @param ownerAllowed sur le téléphone du patron : son Premium autorise-t-il la synchro ?
+ *        (sur un téléphone vendeur, c'est la date publiée sur la fiche boutique qui décide)
+ */
+export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<SetStateAction<S>>, ownerAllowed = true) {
   const [link, setLink] = useState<ShopLink | null>(() => loadLink());
   const [status, setStatus] = useState<SyncStatus>({ online: false, pending: 0 });
   const linkRef = useRef(link);
@@ -54,6 +59,23 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
   const inflight = useRef(new Set<string>());
   const deniedRef = useRef(false);
   const [retryTick, setRetryTick] = useState(0);
+  /** Date de fin du Premium publiée par le patron sur la fiche boutique (undefined = pas encore lue) */
+  const [shopUntil, setShopUntil] = useState<number | null | undefined>(undefined);
+  const allowed = link?.role === "staff" ? shopSyncAllowed(shopUntil) : ownerAllowed;
+
+  // Fiche boutique (fin du Premium), suivie même quand la synchro est en pause, pour reprendre seule
+  useEffect(() => {
+    if (!link) return;
+    let stop: (() => void) | null = null;
+    let alive = true;
+    watchShop(link.shopId, (s) => alive && setShopUntil(s.premiumUntil))
+      .then((fn) => (alive ? (stop = fn) : fn()))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [link?.shopId, link?.uid]);
 
   /** Mise à jour locale : l'état et ses éléments à envoyer sont enregistrés ensemble. */
   const localUpdate = (fn: SetStateAction<S>) => {
@@ -71,9 +93,9 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
     });
   };
 
-  // Réception
+  // Réception (en pause si l'abonnement de la boutique est terminé depuis plus de 3 jours)
   useEffect(() => {
-    if (!link) return;
+    if (!link || !allowed) return;
     let stop: (() => void) | null = null;
     let alive = true;
     stockDocs.current = new Map();
@@ -120,13 +142,13 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
       stop?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [link?.shopId, link?.uid, retryTick]);
+  }, [link?.shopId, link?.uid, retryTick, allowed]);
 
   // Envoi de la file
   const outbox = state.sync?.outbox;
   useEffect(() => {
     const l = link;
-    if (!l || !outbox?.length) return;
+    if (!l || !allowed || !outbox?.length) return;
     for (const item of outbox) {
       const k = sendKey(item);
       if (inflight.current.has(k)) continue;
@@ -150,7 +172,7 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
     }
     setStatus((s) => ({ ...s, pending: outbox.length }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outbox, link, retryTick]);
+  }, [outbox, link, retryTick, allowed]);
 
   /**
    * Rattache ce téléphone à une boutique.
@@ -183,5 +205,12 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
     setState((s) => ({ ...s, sync: undefined }));
   };
 
-  return { link, status: { ...status, pending: outbox?.length ?? 0 }, localUpdate, attach, detach };
+  return {
+    link,
+    status: { ...status, pending: outbox?.length ?? 0, paused: Boolean(link) && !allowed, ...(link && !allowed ? { online: false } : {}) },
+    shopUntil,
+    localUpdate,
+    attach,
+    detach,
+  };
 }

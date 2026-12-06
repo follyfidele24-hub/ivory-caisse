@@ -102,6 +102,8 @@ export interface SyncStatus {
   error?: string;
   /** Le serveur refuse l'accès (vendeur suspendu ou retiré) */
   denied?: boolean;
+  /** Abonnement de la boutique terminé (plus de 3 jours) : synchro en pause, rien n'est perdu */
+  paused?: boolean;
 }
 
 /** Écoute les éléments de la boutique. Renvoie la fonction d'arrêt. */
@@ -157,4 +159,27 @@ export async function signOutDevice(): Promise<void> {
   const au = await auth();
   const { signOut } = await import("firebase/auth");
   await signOut(au);
+}
+
+/** Le patron publie la date de fin de son Premium sur la fiche boutique (null = sans fin, 0 = pas de Premium). */
+export async function publishShopPremium(shopId: string, premiumUntil: number | null): Promise<void> {
+  const db = await firestore();
+  const { doc, updateDoc } = await import("firebase/firestore");
+  await updateDoc(doc(db, "shops", shopId), { premiumUntil });
+}
+
+/** Les téléphones (patron et vendeurs) suivent la fiche boutique : nom et fin du Premium. */
+export async function watchShop(
+  shopId: string,
+  onShop: (s: { name?: string; premiumUntil?: number | null }) => void,
+): Promise<() => void> {
+  const db = await firestore();
+  const { doc, onSnapshot } = await import("firebase/firestore");
+  return onSnapshot(
+    doc(db, "shops", shopId),
+    (snap) => {
+      if (snap.exists()) onShop(snap.data() as { name?: string; premiumUntil?: number | null });
+    },
+    () => undefined,
+  );
 }

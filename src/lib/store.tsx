@@ -4,6 +4,8 @@ import { EMPTY_SLICE, useShopSync, type SyncState } from "./sync/useShopSync";
 import type { ShopLink } from "./sync/link";
 import { connectOwner, createInvite, type Invite, type JoinResult, type SyncStatus } from "./sync/shop";
 import { validStaffName } from "./sync/invite";
+import { shopSyncAllowed, shopUntilFor } from "./premium";
+import { publishShopPremium } from "./sync/shop";
 
 export type TxnType = "sale" | "expense";
 
@@ -115,7 +117,7 @@ export interface Profile {
 }
 
 /** Essai Premium offert à chaque nouvelle boutique */
-export const TRIAL_DAYS = 7;
+export const TRIAL_DAYS = 14;
 /** En gratuit, seul le premier vendeur créé garde son accès */
 export const FREE_STAFF = 1;
 
@@ -570,8 +572,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const sortedStaff = [...state.staff].sort((a, b) => a.created - b.created);
   const staffAllowed = (name: string) => !effFree || sortedStaff.findIndex((x) => x.name === name) < FREE_STAFF;
 
-  const sync = useShopSync(state, setState);
+  /* Boutique connectée : le Premium du patron (essai compris) autorise la synchro, avec 3 jours de grâce */
+  const ownerUntil = shopUntilFor(state.profile);
+  const sync = useShopSync(state, setState, shopSyncAllowed(ownerUntil));
   const link = sync.link;
+
+  /* Le patron publie la fin de son Premium sur la fiche boutique : les téléphones vendeurs la suivent */
+  useEffect(() => {
+    if (link?.role !== "owner" || sync.shopUntil === undefined || sync.shopUntil === ownerUntil) return;
+    publishShopPremium(link.shopId, ownerUntil).catch(() => undefined);
+  }, [link, ownerUntil, sync.shopUntil]);
   /* Téléphone vendeur d'une boutique connectée : toujours en mode vendeur, à son nom */
   const linkedStaff = link?.role === "staff" ? (link.member ?? null) : null;
   const myEntry = linkedStaff ? state.staff.find((x) => x.name === linkedStaff) : undefined;

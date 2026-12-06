@@ -6,7 +6,13 @@ export default function SyncBadge() {
   const { shopLink, syncStatus } = useStore();
   if (!shopLink) return null;
   const s = syncStatus;
-  const v = s.error
+  const v = s.paused
+    ? {
+        t: shopLink.role === "owner" ? "Boutique en pause · renouvelle ton Premium" : "Synchro en pause · tes ventes restent ici",
+        c: "border-gold/40 bg-gold/10 text-gold",
+        I: CloudOff,
+      }
+    : s.error
     ? { t: "Synchro en pause", c: "border-rose/30 bg-rose/10 text-rose", I: CloudOff }
     : !s.online
       ? { t: s.pending ? `Hors ligne · ${s.pending} en attente` : "Hors ligne · tes ventes partiront au retour du réseau", c: "border-line bg-panel text-muted", I: CloudOff }

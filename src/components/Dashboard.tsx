@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { DAY, dayLetter, fmt, fmtF, fmtSigned, relDay, startOfDay, sym, timeOf } from "../lib/format";
 import { PLAN_LABEL, totals, useStore, type Txn } from "../lib/store";
+import { renewalInfo, trialRecap } from "../lib/premium";
 import { AnimNum, AmountPadLite, Avatar, BarChart, Btn, Sheet, Toast } from "./ui";
 import History from "./History";
 import TxnDetail from "./TxnDetail";
@@ -33,7 +34,9 @@ export default function Dashboard({
   onSettings: () => void;
   onStock?: () => void;
 }) {
-  const { txns, debts, products, sellers, profile, updateProfile, resetData, staff, closures, journal, trial } = useStore();
+  const { txns, debts, products, sellers, profile, updateProfile, resetData, staff, closures, journal, trial, shopLink } = useStore();
+  const recap = trialRecap({ txns, debts, staffCount: staff.length }, profile?.trialStart ?? 0);
+  const renewal = renewalInfo(profile);
   const lowStock = products.filter((p) => p.stock <= p.alert);
   const [ctlOpen, setCtlOpen] = useState(false);
   const [wipeAsk, setWipeAsk] = useState(false);
@@ -343,10 +346,31 @@ export default function Dashboard({
         </button>
       )}
       {trial.ended && !profile?.trialEndSeen && (
-        <div className="card mt-3 border-brand/40 p-4">
+        <div className="card mt-3 border-brand/40 p-4" data-testid="trial-recap">
           <p className="text-sm font-bold">Ton essai Premium est terminé</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted">
-            Tes données sont intactes. Tu repasses en gratuit : 5 clients à crédit, rapports du jour et de la semaine, historique 30 jours.
+          {recap.sales > 0 && (
+            <ul className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
+              <li className="rounded-xl border border-line bg-panel2 p-2.5">
+                <span className="block font-display text-base font-extrabold">{recap.sales}</span>
+                ventes enregistrées ({fmtF(recap.salesTotal)})
+              </li>
+              {recap.owed > 0 && (
+                <li className="rounded-xl border border-line bg-panel2 p-2.5">
+                  <span className="block font-display text-base font-extrabold">{fmtF(recap.owed)}</span>
+                  à récupérer chez {recap.clientsOwing} client{recap.clientsOwing > 1 ? "s" : ""}
+                </li>
+              )}
+              {recap.staff > 1 && (
+                <li className="rounded-xl border border-line bg-panel2 p-2.5">
+                  <span className="block font-display text-base font-extrabold">{recap.staff}</span>
+                  vendeurs avec leur PIN
+                </li>
+              )}
+            </ul>
+          )}
+          <p className="mt-2.5 text-xs leading-relaxed text-muted">
+            Tes données sont intactes. En gratuit : 5 clients à crédit, rapports du jour et de la semaine, historique 30 jours
+            {shopLink ? ", et ta boutique connectée se met en pause dans 3 jours (rien n'est perdu, tout repart quand tu reprends le Premium)" : ""}.
           </p>
           <div className="mt-3 flex gap-2">
             <Btn className="flex-1" onClick={onPremium}>
@@ -357,6 +381,22 @@ export default function Dashboard({
             </Btn>
           </div>
         </div>
+      )}
+
+      {/* Abonnement payé sans renouvellement automatique : rappel 3 jours avant la fin */}
+      {renewal.show && (
+        <button onClick={onPremium} className="tap card mt-3 flex w-full items-center gap-3 border-brand/50 bg-brand/10 p-4 text-left" data-testid="renewal">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-action to-action2 text-white">
+            <Crown size={17} aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold">
+              Ton Premium finit {renewal.daysLeft <= 1 ? "demain" : `dans ${renewal.daysLeft} jours`}
+            </p>
+            <p className="text-xs text-muted">Pas de renouvellement automatique. Renouvelle en Mobile Money pour ne rien couper.</p>
+          </div>
+          <span className="shrink-0 rounded-full bg-gradient-to-r from-action to-action2 px-3 py-1.5 text-[11px] font-extrabold text-white">Renouveler</span>
+        </button>
       )}
 
       {/* Stock bas : visible dès l'accueil */}

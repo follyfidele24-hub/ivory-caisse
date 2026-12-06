@@ -108,6 +108,20 @@ describe("vendeur actif", () => {
   });
 });
 
+describe("abonnement partagé par la boutique", () => {
+  test("le patron publie la date de fin de son Premium", async () => {
+    await assertSucceeds(updateDoc(doc(as("owner"), "shops", S), { premiumUntil: Date.now() + 86400000 }));
+    await assertSucceeds(updateDoc(doc(as("owner"), "shops", S), { premiumUntil: null }));
+  });
+  test("un vendeur ne peut pas la changer, mais la lit", async () => {
+    await assertFails(updateDoc(doc(as("awa"), "shops", S), { premiumUntil: null }));
+    await assertSucceeds(getDoc(doc(as("awa"), "shops", S)));
+  });
+  test("pas de champ inconnu dans la fiche boutique", async () => {
+    await assertFails(updateDoc(doc(as("owner"), "shops", S), { pirate: 1 }));
+  });
+});
+
 describe("révocation et ventes des autres", () => {
   test("réinviter le même prénom révoque l'ancien téléphone", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
