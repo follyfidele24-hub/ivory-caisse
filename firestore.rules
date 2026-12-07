@@ -1,0 +1,17 @@
+rules_version = '2';
+// Ivory Caisse — sauvegardes cloud (à publier dans la console Firebase → Firestore → Règles).
+// Sans compte, le code de sauvegarde est le seul secret : on peut lire un document si on
+// connaît son code exact, jamais lister la collection. Les écritures exigent un code fort.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /backups/{code} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if code.matches('^IVC-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$')
+        && request.resource.data.keys().hasOnly(['txns', 'debts', 'products', 'sellers', 'shop', 'exportedAt']);
+      // Suppression interdite : sans compte, on ne peut pas prouver qui supprime.
+      // Un intrus qui devinerait un ancien code pourrait sinon effacer la seule copie d'un commerçant.
+      allow delete: if false;
+    }
+  }
+}

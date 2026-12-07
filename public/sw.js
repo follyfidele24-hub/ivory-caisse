@@ -19,6 +19,14 @@ self.addEventListener("message", (event) => {
   if (event.data === "SKIP_WAITING") self.skipWaiting();
 });
 
+/* Dernière page d'accueil saine en cache. "./" (préchargé à l'installation) sert de
+   secours si "./index.html" a été abîmé par une panne survenue avant ce correctif. */
+function cachedShell() {
+  return caches.match("./index.html").then((hit) =>
+    hit && hit.ok ? hit : caches.match("./").then((root) => (root && root.ok ? root : undefined))
+  );
+}
+
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   /* API (paiement…) : toujours le réseau, jamais le cache */
@@ -28,15 +36,21 @@ self.addEventListener("fetch", (event) => {
   if (path === "/apk" || path === "/android" || path === "/telecharger" || path.endsWith(".apk") || path.startsWith("/stats") || path === "/compteur") return;
 
   // Navigation : réseau d'abord pour obtenir les mises à jour, cache en secours.
+  // Une réponse d'erreur (503 du serveur, 404…) n'est JAMAIS mise en cache et ne remplace
+  // jamais la caisse : on sert la dernière version saine. Sans ça, une panne serveur
+  // affichait la page d'erreur ET écrasait l'index hors-ligne de la cliente.
   if (event.request.mode === "navigate") {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put("./index.html", copy));
-          return response;
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put("./index.html", copy));
+            return response;
+          }
+          return cachedShell().then((shell) => shell || response);
         })
-        .catch(() => caches.match("./index.html"))
+        .catch(() => cachedShell())
     );
     return;
   }

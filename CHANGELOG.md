@@ -1,5 +1,14 @@
 # Ivory Caisse — Journal des changements
 
+## 2.11.1 — stabilité
+
+- La caisse ne casse plus quand le serveur répond en erreur : on garde la dernière version saine, en ligne comme en mode avion.
+- Sauvegarde cloud : l'app génère un code fort (IVC-XXXX-XXXX-XXXX) à copier ou à s'envoyer sur WhatsApp. Fini les codes devinables.
+- Les anciens codes se restaurent toujours ; l'app recopie les données sous un code fort. Une restauration aboutit même si le réseau coupe pendant la copie.
+- Une caisse vide ne peut plus écraser une sauvegarde ; « Tout réinitialiser » oublie le code du téléphone.
+- Règles Firestore livrées dans `firestore.rules` (lecture par code exact, liste et suppression interdites).
+- Guide de déploiement à jour pour Cloudflare Pages et la grille Chariow actuelle. Tests automatiques : `npm test`.
+
 ## Grille finale à 3 cartes
 
 - Découverte 0 F, Essentiel 5 000 F/mois, Essentiel annuel 50 000 F/an (2 mois offerts). « À vie » n'est plus vendu, les licences à vie restent valables.
