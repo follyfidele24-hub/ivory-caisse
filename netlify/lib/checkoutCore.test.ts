@@ -1,9 +1,14 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { initCheckout, rateLimited, verifyCheckout, PLAN_PRODUCT, type CheckoutEnv, type CheckoutRecord } from "./checkoutCore";
 import type { LicFetch, LicKV, LicRecord } from "./licenseCore";
 
 const DEVICE = "abcdef123456abcdef12";
 const env: CheckoutEnv = { apiKey: "sk_test", apiBase: "https://api.chariow.test", fallbackEmail: "patron@gmail.com", origin: "https://ivory-caisse.pages.dev" };
+
+// Les licences factices sont datées du 6/12/2026 : on fige l'horloge juste avant,
+// sinon le filtre « licence créée après le paiement » les écarte dès le lendemain.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-06T10:00:00Z")); });
+afterEach(() => { vi.useRealTimers(); });
 
 function memKV<T>() {
   const m = new Map<string, T>();
