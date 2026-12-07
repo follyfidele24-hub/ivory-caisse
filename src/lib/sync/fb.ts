@@ -28,6 +28,9 @@ function app(): Promise<FirebaseApp> {
 export function firestore(): Promise<Firestore> {
   dbP ??= (async () => {
     const a = await app();
+    /* Au redémarrage, la session (Google du patron, anonyme du vendeur) est restaurée de façon asynchrone :
+       sans cette attente, les premières lectures partent sans identité et sont refusées par les règles. */
+    await auth();
     const { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator } =
       await import("firebase/firestore");
     let db: Firestore;

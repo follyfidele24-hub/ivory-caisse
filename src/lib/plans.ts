@@ -29,6 +29,7 @@ const chariow = (id: string) => (id ? `${CHARIOW_STORE}/${id}` : undefined);
 /* Uniquement ce que l'app fait vraiment : chaque ligne correspond à un verrou dans le code
    (Debts FREE_LIMIT, History "Tout", Reports "Mois", exports). Le cloud n'apparaît que s'il est branché. */
 const PREMIUM_FEATURES = [
+  ...(cloudReady ? ["Boutique connectée : chaque vendeur sur son téléphone, tu suis tout à distance"] : []),
   "Clients crédit illimités",
   "Liste « à relancer » + WhatsApp en 1 geste",
   "Marge par article et top 5",
@@ -51,7 +52,7 @@ export const PLANS: PlanDef[] = [
     price: "0 F",
     amount: 0,
     per: "pour toujours",
-    features: ["7 jours de Premium offerts au départ", "Ventes, dépenses & stock illimités", "5 clients crédit", "1 vendeur avec son PIN + journal 7 jours", "Rapports jour et semaine", "Historique 30 jours", "100% hors-ligne"],
+    features: ["14 jours de Premium offerts au départ", "Ventes, dépenses & stock illimités", "5 clients crédit", "1 vendeur avec son PIN + journal 7 jours", "Rapports jour et semaine", "Historique 30 jours", "100% hors-ligne"],
   },
   {
     id: "pro",

@@ -275,3 +275,18 @@ export function applyStock(products: Product[], totals: Map<string, number>, pen
   });
   return changed ? out : products;
 }
+
+const LWW_KINDS: Kind[] = ["txn", "product", "debt", "staff", "rules"];
+
+/**
+ * File d'envoi compacte : pour une fiche (vente, produit, crédit, accès, règles) seule la dernière version
+ * compte ; les éléments « ajout seul » (variations de stock, mouvements, journal, clôtures) sont tous gardés.
+ * Évite que la file grossisse pendant une pause de la boutique.
+ */
+export function compactOutbox(items: Item[]): Item[] {
+  const last = new Map<string, number>();
+  items.forEach((i, n) => {
+    if (LWW_KINDS.includes(i.kind)) last.set(itemKey(i), n);
+  });
+  return items.filter((i, n) => !LWW_KINDS.includes(i.kind) || last.get(itemKey(i)) === n);
+}

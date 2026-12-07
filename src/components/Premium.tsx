@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, Check, Crown, ExternalLink, KeyRound, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
 import { PLANS, PAYMENTS, type PlanDef } from "../lib/plans";
-import { activateLicense, licensesEnabled, paymentsEnabled, startPayment } from "../lib/payments";
+import { renewable } from "../lib/premium";
+import { activateLicense, clearPending, getPending, licensesEnabled, paymentsEnabled, rememberRefused, startPayment, verifyPayment } from "../lib/payments";
 import { longDate } from "../lib/format";
 import { useStore } from "../lib/store";
 import { CONTACT, whatsappLink } from "../lib/contact";
@@ -31,12 +32,18 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
   const [chosen, setChosen] = useState<PlanDef | null>(null);
   const [processing, setProcessing] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
+  const [phone, setPhone] = useState(profile?.receipt?.phone ?? "");
+  const canRenew = profile?.plan !== "free" && renewable(profile);
+  const [email, setEmail] = useState("");
+  const [checking, setChecking] = useState(false);
+  const pending = getPending();
+  const phoneOk = phone.replace(/\D/g, "").replace(/^(00)?225(?=\d{10}$)/, "").length === 10;
 
   const current = paidPlan;
   const storeBuild = Capacitor.isNativePlatform() && import.meta.env.VITE_STORE_BUILD === "true";
 
   const pick = (p: PlanDef) => {
-    if (p.id === current) return;
+    if (p.id === current && !canRenew) return;
     if (p.id === "free") {
       setPlan("free");
       return;
@@ -78,11 +85,54 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
     if (navigator.vibrate) navigator.vibrate(15);
     try {
       /* Redirige vers le guichet sécurisé CinetPay ; le retour est géré au démarrage de l'app */
-      await startPayment(chosen.id, profile?.name ?? "Client");
+      await startPayment(chosen.id, profile?.name ?? "Client", phone, email);
     } catch (e) {
       setProcessing(false);
       setPayError(e instanceof Error ? e.message : "Service de paiement indisponible. Réessaie dans un instant.");
     }
+  };
+
+  /** « J'ai payé » : vérifie tout de suite, sans attendre la réouverture de l'app */
+  const checkPaid = async () => {
+    if (!pending || checking) return;
+    setChecking(true);
+    setPayError(null);
+    for (let i = 0; i < 4; i++) {
+      const r = await verifyPayment(pending.tx);
+      if (r.status === "paid") {
+        clearPending();
+        updateProfile({
+          plan: r.plan,
+          premiumUntil: r.until,
+          lastPaymentTx: pending.tx,
+          ...(r.key ? { licenseKey: r.key.toUpperCase().replace(/\s+/g, ""), licenseCheckedAt: Date.now() } : {}),
+        });
+        setChecking(false);
+        if (navigator.vibrate) navigator.vibrate([20, 60, 30]);
+        setStep("success");
+        return;
+      }
+      if (r.status === "elsewhere") {
+        setChecking(false);
+        setPayError("Ce paiement a été lancé depuis un autre téléphone ou navigateur : active-le là-bas.");
+        return;
+      }
+      if (r.status === "refused") {
+        rememberRefused(pending);
+        clearPending();
+        setChecking(false);
+        setPayError("Paiement non abouti : aucun montant n'a été prélevé. Tu peux réessayer.");
+        return;
+      }
+      if (r.status === "error") {
+        setChecking(false);
+        setPayError(r.message);
+        return;
+      }
+      await new Promise((res) => window.setTimeout(res, 3000));
+    }
+    setChecking(false);
+    setPayError("Paiement pas encore confirmé. Si tu as validé sur ton téléphone, réessaie dans une minute ou écris-nous sur WhatsApp.");
   };
 
   const submitKey = async () => {
@@ -147,7 +197,8 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
 
               <div className="mt-7 space-y-3">
                 {PLANS.map((p, i) => {
-                  const isCurrent = p.id === current;
+                  /* La formule en cours redevient choisissable dans ses 3 derniers jours (renouvellement) */
+                  const isCurrent = p.id === current && !canRenew;
                   return (
                     <motion.button
                       key={p.id}
@@ -231,7 +282,9 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
                 {chosen.name} · {chosen.price}
                 <span className="text-base font-bold text-muted"> {chosen.per}</span>
               </h1>
-              <p className="mt-2 text-sm text-muted">Tu choisis ton moyen de paiement sur la page sécurisée CinetPay :</p>
+              <p className="mt-2 text-sm text-muted">
+                {online ? "Tu paies en Mobile Money sur la page sécurisée de notre partenaire Chariow. Premium s'active tout seul, sans clé à copier." : "Moyens de paiement acceptés :"}
+              </p>
 
               <ul className="mt-6 grid grid-cols-2 gap-2.5" aria-label="Moyens de paiement acceptés">
                 {PAYMENTS.map((m) => (
@@ -249,7 +302,43 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
                 ))}
               </ul>
 
-              <Btn onClick={pay} disabled={processing} className="mt-7 w-full py-4 text-base">
+              {online && chosen.id === current && typeof profile?.premiumUntil === "number" && profile.premiumUntil > Date.now() && (
+                <p className="mt-4 rounded-2xl border border-gold/40 bg-gold/10 p-3 text-xs font-semibold leading-relaxed">
+                  Ton Premium court jusqu'au {longDate(profile.premiumUntil)}. Le nouveau mois démarre au paiement : les jours restants ne
+                  s'ajoutent pas. Le mieux est de renouveler le dernier jour.
+                </p>
+              )}
+
+              {online && (
+                <div className="mt-6 space-y-2.5">
+                  <label className="block text-xs font-bold text-muted" htmlFor="pay-phone">
+                    Ton numéro Mobile Money
+                  </label>
+                  <input
+                    id="pay-phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    inputMode="tel"
+                    autoComplete="tel"
+                    placeholder="07 59 26 09 53"
+                    className="w-full rounded-2xl border border-line bg-panel2 px-4 py-3.5 text-base font-semibold outline-none focus:border-brand/50"
+                  />
+                  <label className="block pt-1 text-xs font-bold text-muted" htmlFor="pay-email">
+                    E-mail pour ton reçu <span className="font-semibold">(facultatif)</span>
+                  </label>
+                  <input
+                    id="pay-email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    inputMode="email"
+                    autoComplete="email"
+                    placeholder="toi@exemple.com"
+                    className="w-full rounded-2xl border border-line bg-panel2 px-4 py-3.5 text-sm font-semibold outline-none focus:border-brand/50"
+                  />
+                </div>
+              )}
+
+              <Btn onClick={pay} disabled={processing || (Boolean(online) && !phoneOk)} className="mt-7 w-full py-4 text-base">
                 {processing ? (
                   <>
                     <Loader2 size={18} className="animate-spin" /> Ouverture du paiement sécurisé…
@@ -262,13 +351,20 @@ export default function Premium({ onClose, initialStep = "plans" }: { onClose: (
                 )}
               </Btn>
 
-              {payError && <p className="mt-4 text-center text-xs font-semibold text-rose">{payError}</p>}
+              {payError && <p className="mt-4 text-center text-xs font-semibold text-rose" role="alert">{payError}</p>}
+
+              {online && pending && (
+                <Btn variant="soft" onClick={checkPaid} disabled={checking} className="mt-3 w-full">
+                  {checking ? <Loader2 size={15} className="animate-spin" /> : null}
+                  {checking ? "Vérification…" : "J'ai payé : vérifier maintenant"}
+                </Btn>
+              )}
 
               <p className="mt-4 text-center text-[11px] leading-relaxed text-muted">
                 {!online && !chosen.chariowUrl
                   ? "Écris-nous sur WhatsApp : on t'envoie le lien de paiement Mobile Money, puis ta clé à coller dans « J'ai une clé »."
                   : online
-                  ? "Après validation sur ton téléphone, reviens dans l'app : Premium s'active automatiquement."
+                  ? "Valide le paiement sur ton téléphone (code secret Mobile Money), puis reviens ici : Premium s'active tout seul. Pas de renouvellement automatique."
                   : "Tu vas payer sur la boutique officielle Ivory Gestion (Chariow). Ta clé Premium arrive par e-mail : reviens ensuite ici et touche « J'ai une clé »."}
               </p>
             </motion.div>
