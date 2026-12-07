@@ -1,5 +1,13 @@
 # Ivory Caisse — Journal des changements
 
+## 2.13.1 — Déménagement vers ivory-caisse.pages.dev
+
+- **Bannière sur l'ancienne adresse** (ivory-caisse.netlify.app, encore 31 % des visites, paiement coupé) : « Passer à la nouvelle adresse ». Un geste : la nouvelle adresse s'ouvre et reçoit toutes les données du téléphone (ventes, crédits, stock, profil, PIN, essai, licence Premium, code de sauvegarde), puis lance la caisse.
+- Transfert direct entre les deux fenêtres (postMessage), sans serveur. La nouvelle adresse n'accepte que l'ancienne comme expéditeur et n'écrase jamais une caisse qui a déjà des ventes, crédits ou articles réels.
+- Boutique connectée : la liaison ne déménage pas (la session est propre à l'adresse) ; la bannière invite à reconnecter.
+- Correction des tests de paiement : horloge figée, plus de date en dur qui casse le lendemain.
+- Tests : 80 unitaires (dont 10 sur le déménagement), parcours navigateur sur les deux vraies adresses (11).
+
 ## 2.13.0 — Premium : payer en 2 gestes, essai 14 jours, pause sans perte
 
 - **Paiement Mobile Money dans l'app** (Wave, Orange Money, MTN, Moov) via Chariow. Premium s'active tout seul après le paiement : plus de clé à copier depuis un e-mail. Numéro prérempli depuis le reçu, e-mail facultatif, bouton « J'ai payé : vérifier maintenant ». « J'ai une clé » et WhatsApp restent en secours.
