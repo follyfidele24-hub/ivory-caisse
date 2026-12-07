@@ -6,10 +6,23 @@ import "@fontsource-variable/bricolage-grotesque";
 import "./index.css";
 import App from "./App";
 import { setupNativeRuntime } from "./lib/native";
+import { isMoveTarget, isOldHost } from "./lib/move";
+import { MoveScreen, OldHostBanner } from "./components/Move";
+
+/* Déménagement Netlify → Cloudflare : la nouvelle adresse reçoit les données avant de lancer la caisse */
+const moving = isMoveTarget(window.location.href, window.opener);
+const oldHost = isOldHost(window.location.hostname) && !Capacitor.isNativePlatform();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {moving ? (
+      <MoveScreen />
+    ) : (
+      <>
+        {oldHost && <OldHostBanner />}
+        <App />
+      </>
+    )}
   </StrictMode>
 );
 
