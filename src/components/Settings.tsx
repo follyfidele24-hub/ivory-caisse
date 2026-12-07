@@ -28,6 +28,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { longDate } from "../lib/format";
+import { APP_VERSION } from "../lib/stats";
 import { backupToCloud, cloudReady, restoreWithMigration } from "../lib/firebase";
 import { forgetBackupCode, generateBackupCode, isEmptyBackup, isStrongCode, normalizeCode, rememberBackupCode, savedBackupCode } from "../lib/backupCode";
 import { currencyByCode } from "../lib/currency";
@@ -36,6 +37,7 @@ import { buildBackup, daysSinceBackup, readBackup, saveBackup, type BackupFile }
 import type { ThemeMode } from "../lib/store";
 import { PLAN_LABEL, useStore, weakPin } from "../lib/store";
 import TeamCard from "./TeamCard";
+import ShopCard from "./ShopCard";
 import { Avatar, BrandMark, Btn, Sheet, Toast } from "./ui";
 import CurrencyPicker from "./CurrencyPicker";
 import Legal, { type LegalDoc } from "./Legal";
@@ -50,6 +52,7 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
     importAll,
     resetAll,
     resetData,
+    shopLink,
     txns,
     debts,
     products,
@@ -173,6 +176,11 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
 
   const doRestore = async () => {
     if (cloudBusy) return;
+    if (shopLink) {
+      showToast("Impossible : ta boutique est connectée, les données sont partagées avec ton équipe");
+      return;
+    }
+    
     setCloudBusy("down");
     try {
       const { data, newCode } = await restoreWithMigration(cloudCode);
@@ -438,6 +446,7 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
 
       {/* Mon équipe : accès vendeurs, règles, contrôle */}
       <p className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-muted">Mon équipe</p>
+      <ShopCard onPremium={onPremium} notify={showToast} />
       <TeamCard onPremium={onPremium} notify={showToast} />
 
       {/* Mon reçu (Premium) : coordonnées et message sur les reçus PDF et images */}
@@ -692,7 +701,7 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
           <BrandMark size={40} />
           <div className="flex-1">
             <p className="text-sm font-bold">Ivory Caisse</p>
-            <p className="text-xs text-muted">Version 2.10.0 · Membre depuis le {profile ? longDate(profile.created) : "—"}</p>
+            <p className="text-xs text-muted">Version {APP_VERSION} · Membre depuis le {profile ? longDate(profile.created) : "—"}</p>
           </div>
         </div>
         {/* Éditeur */}
@@ -841,8 +850,12 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
           <Btn
             variant="danger"
             onClick={() => {
-              resetData();
               setWipeOpen(false);
+              if (shopLink) {
+                showToast("Impossible : ta boutique est connectée, les données sont partagées avec ton équipe");
+                return;
+              }
+              resetData();
               showToast("Données effacées — à toi de jouer !");
             }}
           >
@@ -884,6 +897,11 @@ export default function Settings({ onPremium, onBack }: { onPremium: () => void;
               </Btn>
               <Btn
                 onClick={() => {
+                  if (shopLink) {
+                    setPending(null);
+                    showToast("Impossible : ta boutique est connectée, les données sont partagées avec ton équipe");
+                    return;
+                  }
                   importAll({ txns: pending.txns, debts: pending.debts, products: pending.products, sellers: pending.sellers });
                   updateProfile({ demo: false, lastBackup: Date.now() });
                   setPending(null);

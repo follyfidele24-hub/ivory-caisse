@@ -1,0 +1,160 @@
+/**
+ * Opérations réseau de la boutique connectée : compte Google du patron, création de la boutique,
+ * invitations, arrivée d'un vendeur, écoute et écriture des éléments.
+ */
+import { auth, firestore } from "./fb";
+import { itemKey, type Item } from "./engine";
+import { INVITE_HOURS, inviteCode, inviteLink, normalizeInvite, validStaffName } from "./invite";
+
+export const shopIdFor = (uid: string) => `s-${uid}`;
+
+export interface OwnerConnect {
+  shopId: string;
+  uid: string;
+  shopName: string;
+  /** false : la boutique existait déjà (2e appareil du patron) */
+  created: boolean;
+}
+
+/** Connexion Google du patron, puis création (ou reprise) de sa boutique. */
+export async function connectOwner(shopName: string, currency: string, ownerName: string): Promise<OwnerConnect> {
+  const au = await auth();
+  const { GoogleAuthProvider, signInWithPopup, signOut } = await import("firebase/auth");
+  if (au.currentUser?.isAnonymous) await signOut(au);
+  let user = au.currentUser;
+  if (!user) {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    user = (await signInWithPopup(au, provider)).user;
+  }
+  const db = await firestore();
+  const { doc, getDoc, writeBatch } = await import("firebase/firestore");
+  const shopId = shopIdFor(user.uid);
+  const ref = doc(db, "shops", shopId);
+  const snap = await getDoc(ref);
+  if (snap.exists()) return { shopId, uid: user.uid, shopName: String(snap.data().name ?? shopName), created: false };
+  const b = writeBatch(db);
+  b.set(ref, { name: shopName, currency, ownerUid: user.uid, created: Date.now() });
+  b.set(doc(db, `shops/${shopId}/members/${user.uid}`), { role: "owner", name: ownerName, joined: Date.now() });
+  await b.commit();
+  return { shopId, uid: user.uid, shopName, created: true };
+}
+
+export interface Invite {
+  code: string;
+  link: string;
+  expires: number;
+}
+
+export async function createInvite(shopId: string, name: string): Promise<Invite> {
+  if (!validStaffName(name)) throw new Error("Prénom invalide (2 lettres minimum, sans / ni ~)");
+  const db = await firestore();
+  const { doc, setDoc } = await import("firebase/firestore");
+  const code = inviteCode();
+  const expires = Date.now() + INVITE_HOURS * 3600_000;
+  await setDoc(doc(db, "invites", code), { shopId, name: name.trim(), expires, used: false });
+  return { code, link: inviteLink(code), expires };
+}
+
+export interface JoinResult {
+  shopId: string;
+  uid: string;
+  name: string;
+  invite: string;
+  shopName: string;
+  currency: string;
+}
+
+/** Un vendeur rejoint la boutique : connexion anonyme, fiche membre et invitation consommée en un seul lot. */
+export async function joinShop(rawCode: string): Promise<JoinResult> {
+  const code = normalizeInvite(rawCode);
+  if (code.length !== 8) throw new Error("Le code d'invitation a 8 caractères");
+  const au = await auth();
+  const { signInAnonymously, signOut } = await import("firebase/auth");
+  // Toujours une identité neuve : un téléphone qui a quitté la boutique (PIN oublié, suspension) peut revenir
+  if (au.currentUser) await signOut(au);
+  const user = (await signInAnonymously(au)).user;
+  const db = await firestore();
+  const { doc, getDoc, getDocFromServer, writeBatch } = await import("firebase/firestore");
+  let inv;
+  try {
+    inv = await getDocFromServer(doc(db, "invites", code));
+  } catch {
+    throw new Error("Pas de connexion : il faut du réseau pour rejoindre la boutique");
+  }
+  if (!inv.exists()) throw new Error("Code inconnu : vérifie-le avec ton patron");
+  const d = inv.data() as { shopId: string; name: string; expires: number; used: boolean; usedBy?: string };
+  if (d.used) throw new Error("Ce code a déjà servi : demande un nouveau code à ton patron");
+  if (d.expires < Date.now()) throw new Error("Ce code a expiré : demande un nouveau code à ton patron");
+  const b = writeBatch(db);
+  b.set(doc(db, `shops/${d.shopId}/members/${user.uid}`), { role: "staff", name: d.name, invite: code, joined: Date.now() });
+  b.update(doc(db, "invites", code), { used: true, usedBy: user.uid });
+  await b.commit();
+  const shop = await getDoc(doc(db, "shops", d.shopId));
+  const s = shop.data() as { name?: string; currency?: string } | undefined;
+  return { shopId: d.shopId, uid: user.uid, name: d.name, invite: code, shopName: s?.name ?? "Boutique", currency: s?.currency ?? "XOF" };
+}
+
+export interface SyncStatus {
+  online: boolean;
+  /** Écritures de ce téléphone pas encore confirmées par le serveur */
+  pending: number;
+  error?: string;
+  /** Le serveur refuse l'accès (vendeur suspendu ou retiré) */
+  denied?: boolean;
+}
+
+/** Écoute les éléments de la boutique. Renvoie la fonction d'arrêt. */
+export async function listenItems(
+  shopId: string,
+  onItems: (changed: Item[], removedKeys: string[]) => void,
+  onStatus: (s: SyncStatus) => void,
+): Promise<() => void> {
+  const db = await firestore();
+  const { collection, onSnapshot } = await import("firebase/firestore");
+  return onSnapshot(
+    collection(db, `shops/${shopId}/items`),
+    { includeMetadataChanges: true },
+    (snap) => {
+      const changes = snap.docChanges();
+      if (changes.length) {
+        onItems(
+          changes.filter((c) => c.type !== "removed").map((c) => c.doc.data() as Item),
+          changes.filter((c) => c.type === "removed").map((c) => c.doc.id),
+        );
+      }
+      onStatus({ online: !snap.metadata.fromCache, pending: 0 });
+    },
+    (err) => {
+      const denied = (err as { code?: string }).code === "permission-denied";
+      onStatus({ online: false, pending: 0, denied, error: denied ? "Accès refusé par la boutique" : err.message });
+    },
+  );
+}
+
+/**
+ * Écrit un élément. La promesse se résout quand le serveur l'a confirmé (hors ligne : plus tard,
+ * Firestore garde l'écriture en attente dans son cache persistant).
+ */
+export async function writeItem(shopId: string, i: Item): Promise<void> {
+  if (/[/]/.test(i.id)) return; // identifiant inutilisable dans un chemin Firestore : ignoré
+  const db = await firestore();
+  const { doc, setDoc } = await import("firebase/firestore");
+  const data: Record<string, unknown> = { kind: i.kind, id: i.id, v: i.v, u: i.u, by: i.by };
+  if (i.del) data.del = true;
+  await setDoc(doc(db, `shops/${shopId}/items/${itemKey(i)}`), data);
+}
+
+/** Le patron voit les téléphones rattachés à sa boutique. */
+export async function listMembers(shopId: string): Promise<{ uid: string; role: string; name: string; joined: number }[]> {
+  const db = await firestore();
+  const { collection, getDocs } = await import("firebase/firestore");
+  const snap = await getDocs(collection(db, `shops/${shopId}/members`));
+  return snap.docs.map((d) => ({ uid: d.id, ...(d.data() as { role: string; name: string; joined: number }) }));
+}
+
+export async function signOutDevice(): Promise<void> {
+  const au = await auth();
+  const { signOut } = await import("firebase/auth");
+  await signOut(au);
+}

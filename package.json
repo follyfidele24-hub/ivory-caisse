@@ -1,13 +1,14 @@
 {
   "name": "ivory-caisse",
   "private": true,
-  "version": "2.11.1",
+  "version": "2.12.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:rules": "npx -y firebase-tools@13 emulators:exec --only firestore --project demo-ivory-rules \"vitest run --config vitest.rules.config.ts\""
   },
   "dependencies": {
     "@capacitor/android": "^7.6.8",
@@ -27,6 +28,7 @@
     "framer-motion": "^13.1.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.33.0",
+    "qrcode": "^1.5.4",
     "react": "19.2.6",
     "react-chartjs-2": "^5.3.1",
     "react-dom": "19.2.6",
@@ -35,9 +37,11 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@netlify/functions": "^6.1.1",
     "@tailwindcss/vite": "4.1.17",
     "@types/node": "22.19.17",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.1.1",

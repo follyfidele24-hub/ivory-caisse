@@ -80,4 +80,10 @@ export const relDay = (ts: number): string => {
   return shortDate(ts);
 };
 
-export const uid = (): string => Math.random().toString(36).slice(2, 10);
+/** 12 caractères tirés au hasard (crypto) : pas de collision entre les téléphones d'une même boutique. */
+export const uid = (): string => {
+  const b = crypto.getRandomValues(new Uint8Array(12));
+  let s = "";
+  for (const x of b) s += "abcdefghijklmnopqrstuvwxyz0123456789"[x % 36];
+  return s;
+};

@@ -9,9 +9,12 @@ import { whatsappLink } from "../lib/contact";
 type Step = { kind: "who" } | { kind: "pin"; who: string | null } | { kind: "recover" };
 
 export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
-  const { profile, staff, rolesOn, login, recoverOwner, resetAll, staffAllowed } = useStore();
+  const { profile, staff, rolesOn: rolesOnRaw, login, recoverOwner, resetAll, staffAllowed, shopLink, leaveShop } = useStore();
+  /* Téléphone vendeur d'une boutique connectée : un seul accès, le sien */
+  const mine = shopLink?.role === "staff" ? (shopLink.member ?? null) : null;
+  const rolesOn = rolesOnRaw && !mine;
   const team = staff.filter((s) => s.active);
-  const [step, setStep] = useState<Step>(rolesOn ? { kind: "who" } : { kind: "pin", who: null });
+  const [step, setStep] = useState<Step>(mine ? { kind: "pin", who: mine } : rolesOn ? { kind: "who" } : { kind: "pin", who: null });
   const [secret, setSecret] = useState("");
   const [newPin, setNewPin] = useState("");
   const [recErr, setRecErr] = useState<string | null>(null);
@@ -121,6 +124,15 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
                     Code oublié ? Réinitialiser l'app
                   </button>
                 )
+              ) : mine ? (
+                <button
+                  onClick={() => {
+                    if (window.confirm("PIN oublié ? Ce téléphone va quitter la boutique. Demande ensuite un nouveau code d'invitation à ton patron.")) leaveShop();
+                  }}
+                  className="tap text-center text-[11px] font-semibold text-muted underline underline-offset-4"
+                >
+                  PIN oublié ? Rejoindre à nouveau avec un code du patron
+                </button>
               ) : (
                 <p className="text-center text-[11px] font-semibold text-muted">PIN oublié ? Demande au patron de t'en donner un nouveau.</p>
               )}

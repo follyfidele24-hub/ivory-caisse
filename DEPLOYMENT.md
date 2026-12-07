@@ -115,6 +115,39 @@ VITE_FIRESTORE_EMULATOR=127.0.0.1:8080 npm run dev
 
 ---
 
+## 5 bis. Boutique connectée (plusieurs téléphones)
+
+À faire une seule fois dans la console Firebase (même projet que la sauvegarde cloud) :
+
+1. **Firestore Database** : créée (mode production, région `eur3` ou la plus proche).
+2. **Authentication → Sign-in method** : activer **Google** et **Anonyme**.
+   (Anonyme sert aux vendeurs : ils n'ont pas de compte, leur téléphone est rattaché par l'invitation.)
+3. **Authentication → Settings → Authorized domains** : ajouter `ivory-caisse.pages.dev` (et ton domaine si tu en as un).
+4. **Firestore → Règles** : publier `firestore.rules` (il contient aussi les règles de la sauvegarde par code).
+5. Les quatre clés `VITE_FIREBASE_*` dans Cloudflare (section 5), puis redéployer.
+
+Fonctionnement :
+- Le patron (Premium) : Réglages → « Boutique connectée » → **Connecter ma boutique avec Google**.
+  La boutique s'appelle `shops/s-<uid du patron>` ; ses données locales partent dans le cloud.
+  Un 2e appareil du patron (PC, tablette) récupère la boutique au lieu de la recréer.
+- Inviter : « Inviter un vendeur » → prénom → QR code / lien / code. Le vendeur ouvre le lien
+  (`https://ivory-caisse.pages.dev/?rejoindre=CODE`), choisit son PIN, et vend.
+- Suspendre : Réglages → Équipe → bouton pause. Le téléphone du vendeur affiche « Accès suspendu » ; ses envois
+  en attente partent s'il est réactivé (le téléphone réessaie toutes les 30 s).
+- Réinviter un prénom crée un nouveau code et coupe le téléphone invité avec l'ancien (téléphone perdu, vendeur parti).
+- PIN oublié par un vendeur : il quitte la boutique depuis l'écran de verrouillage, le patron lui envoie un nouveau code.
+
+**Limites connues :**
+- Coût et poids : chaque téléphone écoute toute la boutique (ventes + variations de stock + journal). Pour une petite
+  boutique c'est négligeable ; au-delà de quelques dizaines de milliers de mouvements, il faudra archiver par mois.
+- Le Premium est vérifié dans l'app, pas encore par le serveur.
+- Dans l'APK Android, la fenêtre Google ne s'ouvre pas. Le patron se connecte depuis le navigateur
+(téléphone ou PC) ; les vendeurs peuvent rejoindre depuis l'APK comme depuis le navigateur.
+
+Tests : `npm run test:rules` (règles, émulateur) et `tests/e2e/boutique_connectee.py` (deux téléphones, voir `tests/e2e/README.md`).
+
+---
+
 ## 6. Publier sur Google Play (~25 $ une seule fois)
 
 1. Mets l'app en ligne (étape 2) et ouvre https://www.pwabuilder.com
