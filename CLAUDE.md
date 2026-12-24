@@ -9,7 +9,7 @@ React 19 + Vite + TypeScript, PWA et APK (Capacitor 7). Serveur : Cloudflare Pag
 - Ne jamais perdre une vente. Une vente n'est jamais bloquée, même hors ligne ou stock à zéro en boutique connectée.
 - Ne jamais afficher une fonction qui n'est pas active (voir `src/lib/cloudFlag.ts`).
 - Firebase : plan gratuit Spark, Firestore en europe-west. Pas de carte ni de plan Blaze sans demander.
-- Aucun secret dans le dépôt ni dans une variable `VITE_` (elles sont publiques). Les secrets vivent dans Cloudflare.
+- Aucun secret dans le dépôt ni dans une variable `VITE_` (elles sont publiques). `.env.production` ne contient que la configuration Firebase, publique par nature. Les secrets vivent dans Cloudflare.
 
 ## Où regarder
 - `src/lib/store.tsx` : données et droits patron / vendeur · `src/lib/sync/` : boutique connectée

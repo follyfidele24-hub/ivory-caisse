@@ -90,7 +90,10 @@ Sur un nouveau téléphone, il tape ce code et tout revient. Les anciens codes c
 se restaurent toujours ; à la restauration, l'app recopie les données sous un code fort et l'affiche.
 Une caisse vide ne peut pas écraser une sauvegarde, et « Tout réinitialiser » oublie le code du téléphone.
 
-### Clés (Cloudflare → Variables, au moment du build)
+### Clés (fichier `.env.production` du dépôt)
+
+Ces 4 valeurs sont publiques par nature (livrées à chaque visiteur) : les règles Firestore et les domaines
+autorisés protègent les données. L'ancienne adresse Netlify les vide dans `netlify.toml`.
 
 ```bash
 VITE_FIREBASE_API_KEY=...
