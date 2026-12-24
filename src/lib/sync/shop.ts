@@ -45,8 +45,25 @@ export async function connectOwner(shopName: string, currency: string, ownerName
   return { shopId, uid: user.uid, shopName, created: true };
 }
 
+/** La boutique en ligne ne contient encore rien (première mise en ligne interrompue). Demande toujours le serveur. */
+export async function shopIsEmpty(shopId: string): Promise<boolean> {
+  const db = await firestore();
+  const { collection, getDocsFromServer, limit, query } = await import("firebase/firestore");
+  return (await getDocsFromServer(query(collection(db, `shops/${shopId}/items`), limit(1)))).empty;
+}
+
+/** Après un refus : ce que le serveur a pour cet élément (null = rien). Lève une erreur si le serveur ne nous laisse pas lire (suspendu, hors ligne). */
+export async function serverItem(shopId: string, i: Item): Promise<Item | null> {
+  const db = await firestore();
+  const { doc, getDocFromServer } = await import("firebase/firestore");
+  const d = await getDocFromServer(doc(db, `shops/${shopId}/items/${itemKey(i)}`));
+  return d.exists() ? (d.data() as Item) : null;
+}
+
 export interface Invite {
   code: string;
+  /** Marque d'accès écrite sur la fiche du vendeur : visible de l'équipe, elle ne permet pas de rejoindre */
+  grant: string;
   link: string;
   expires: number;
 }
@@ -56,9 +73,10 @@ export async function createInvite(shopId: string, name: string): Promise<Invite
   const db = await firestore();
   const { doc, setDoc } = await import("firebase/firestore");
   const code = inviteCode();
+  const grant = inviteCode() + inviteCode();
   const expires = Date.now() + INVITE_HOURS * 3600_000;
-  await setDoc(doc(db, "invites", code), { shopId, name: name.trim(), expires, used: false });
-  return { code, link: inviteLink(code), expires };
+  await setDoc(doc(db, "invites", code), { shopId, name: name.trim(), expires, used: false, grant });
+  return { code, grant, link: inviteLink(code), expires };
 }
 
 export interface JoinResult {
@@ -88,16 +106,17 @@ export async function joinShop(rawCode: string): Promise<JoinResult> {
     throw new Error("Pas de connexion : il faut du réseau pour rejoindre la boutique");
   }
   if (!inv.exists()) throw new Error("Code inconnu : vérifie-le avec ton patron");
-  const d = inv.data() as { shopId: string; name: string; expires: number; used: boolean; usedBy?: string };
+  const d = inv.data() as { shopId: string; name: string; expires: number; used: boolean; usedBy?: string; grant?: string };
   if (d.used) throw new Error("Ce code a déjà servi : demande un nouveau code à ton patron");
   if (d.expires < Date.now()) throw new Error("Ce code a expiré : demande un nouveau code à ton patron");
+  const grant = d.grant ?? code;
   const b = writeBatch(db);
-  b.set(doc(db, `shops/${d.shopId}/members/${user.uid}`), { role: "staff", name: d.name, invite: code, joined: Date.now() });
+  b.set(doc(db, `shops/${d.shopId}/members/${user.uid}`), { role: "staff", name: d.name, invite: grant, code, joined: Date.now() });
   b.update(doc(db, "invites", code), { used: true, usedBy: user.uid });
   await b.commit();
   const shop = await getDoc(doc(db, "shops", d.shopId));
   const s = shop.data() as { name?: string; currency?: string } | undefined;
-  return { shopId: d.shopId, uid: user.uid, name: d.name, invite: code, shopName: s?.name ?? "Boutique", currency: s?.currency ?? "XOF" };
+  return { shopId: d.shopId, uid: user.uid, name: d.name, invite: grant, shopName: s?.name ?? "Boutique", currency: s?.currency ?? "XOF" };
 }
 
 export interface SyncStatus {
@@ -109,6 +128,8 @@ export interface SyncStatus {
   denied?: boolean;
   /** Abonnement de la boutique terminé (plus de 3 jours) : synchro en pause, rien n'est perdu */
   paused?: boolean;
+  /** Lignes refusées par la boutique, gardées sur ce téléphone */
+  rejected?: number;
 }
 
 /** Écoute les éléments de la boutique. Renvoie la fonction d'arrêt. */

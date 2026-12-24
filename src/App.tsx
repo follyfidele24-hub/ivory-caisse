@@ -7,7 +7,7 @@ import { applyTheme } from "./lib/themes";
 import { NATIVE_SECURE_RESUME } from "./lib/native";
 import { Capacitor } from "@capacitor/core";
 import { Lock } from "lucide-react";
-import { clearPending, forgetHistory, getPending, payHistory, recheckLicense, rememberRefused, verifyPayment, type VerifyResult } from "./lib/payments";
+import { clearPending, forgetHistory, getPending, payHistory, recheckLicense, revokesPremium, rememberRefused, verifyPayment, type VerifyResult } from "./lib/payments";
 import { whatsappLink } from "./lib/contact";
 import { longDate } from "./lib/format";
 import Dashboard from "./components/Dashboard";
@@ -107,7 +107,7 @@ function AppShell() {
       if (!alive) return;
       if (r.ok) {
         updateProfile({ plan: r.plan, premiumUntil: r.until, licenseCheckedAt: Date.now() });
-      } else if (!r.network && r.code !== "disabled") {
+      } else if (revokesPremium(r)) {
         /* Licence annulée, expirée ou retirée de ce téléphone */
         setPlan("free");
         updateProfile({
@@ -281,7 +281,7 @@ function AppShell() {
           onClick={() =>
             window.confirm(
               syncStatus.pending
-                ? `Quitter la boutique ? ${syncStatus.pending} envoi(s) pas encore reçus par le patron seront perdus.`
+                ? `Quitter la boutique ? ${syncStatus.pending} envoi(s) pas encore reçus par le patron. Ils restent sur ce téléphone et partiront si tu rejoins la boutique avec le même prénom.`
                 : "Quitter la boutique sur ce téléphone ?",
             ) && leaveShop()
           }

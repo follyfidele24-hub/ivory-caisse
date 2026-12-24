@@ -16,6 +16,8 @@ export default function SyncBadge() {
     ? { t: "Synchro en pause", c: "border-rose/30 bg-rose/10 text-rose", I: CloudOff }
     : !s.online
       ? { t: s.pending ? `Hors ligne · ${s.pending} en attente` : "Hors ligne · tes ventes partiront au retour du réseau", c: "border-line bg-panel text-muted", I: CloudOff }
+      : s.rejected
+        ? { t: `${s.rejected} ligne(s) non reçues par la boutique · préviens le patron`, c: "border-rose/30 bg-rose/10 text-rose", I: CloudOff }
       : s.pending
         ? { t: `Envoi · ${s.pending}`, c: "border-brand/30 bg-brand/10 text-brand2", I: RefreshCw }
         : { t: `${shopLink.shopName} · en ligne`, c: "border-mint/30 bg-mint/10 text-mint", I: Cloud };

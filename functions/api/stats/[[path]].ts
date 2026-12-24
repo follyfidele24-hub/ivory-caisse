@@ -43,7 +43,6 @@ export const onRequest = async ({ request: req, env }: Ctx) => {
   const store = env.IVORY_KV;
 
   if (url.pathname.endsWith("/ping") && req.method === "POST") {
-    if (await tooMany("ping", req, 120)) return new Response(null, { status: 204, headers: CORS });
     let b: Record<string, unknown>;
     try {
       b = await req.json();
@@ -61,6 +60,7 @@ export const onRequest = async ({ request: req, env }: Ctx) => {
     const old = ((await store.get(`stats/${key}`, "json")) as Device | null) ?? null;
     /* Une écriture par jour et par téléphone suffit : le quota KV gratuit sert aussi aux paiements */
     if (old && old.days.includes(today) && old.v === v && old.plan === plan && old.trial === trial) return new Response(null, { status: 204, headers: CORS });
+    if (await tooMany("ping", req, 30)) return new Response(null, { status: 204, headers: CORS });
     const days = old ? (old.days.includes(today) ? old.days : [...old.days, today].slice(-60)) : [today];
     const rec: Device = {
       first: old?.first ?? now,

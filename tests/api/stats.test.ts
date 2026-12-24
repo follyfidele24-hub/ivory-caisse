@@ -22,12 +22,15 @@ beforeEach(() => {
     },
   };
 });
+let ip = "";
+let n = 0;
+beforeEach(() => void (ip = `10.0.0.${++n}`));
 const ping = (over = {}) =>
   onRequest({
-    request: new Request("https://x.dev/api/stats/ping", { method: "POST", body: JSON.stringify({ id: "1f0e8a3c-0000-4000-8000-000000000001", v: "2.13.2", plan: "free", trial: "none", ...over }) }),
+    request: new Request("https://x.dev/api/stats/ping", { method: "POST", headers: { "CF-Connecting-IP": ip }, body: JSON.stringify({ id: "1f0e8a3c-0000-4000-8000-000000000001", v: "2.13.2", plan: "free", trial: "none", ...over }) }),
     env: env(),
   });
-const summary = () => onRequest({ request: new Request("https://x.dev/api/stats/summary", { headers: { "x-admin-key": "FAUX" } }), env: env() });
+const summary = () => onRequest({ request: new Request("https://x.dev/api/stats/summary", { headers: { "x-admin-key": "FAUX", "CF-Connecting-IP": ip } }), env: env() });
 
 describe("compteur", () => {
   test("du code glissé dans le numéro de version n'est jamais enregistré", async () => {
@@ -46,8 +49,8 @@ describe("compteur", () => {
     for (let i = 0; i < 10; i++) expect((await summary()).status).toBe(401);
     expect((await summary()).status).toBe(429);
   });
-  test("inondation depuis une adresse : 120 écritures au plus par heure", async () => {
+  test("inondation depuis une adresse : 30 écritures au plus par heure", async () => {
     for (let i = 0; i < 200; i++) await ping({ id: `1f0e8a3c-0000-4000-8000-${String(i).padStart(12, "0")}` });
-    expect(writes).toBe(120);
+    expect(writes).toBe(30);
   });
 });

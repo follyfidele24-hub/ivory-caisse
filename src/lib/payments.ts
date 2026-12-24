@@ -101,6 +101,8 @@ export async function startPayment(plan: PaidPlan, name: string, phone: string, 
   });
   const b = (await r.json().catch(() => ({}))) as { tx?: string; url?: string; error?: string };
   if (!r.ok || !b.tx || !b.url) throw new Error(b.error ?? "Paiement indisponible pour le moment");
+  const before = getPending();
+  if (before && before.tx !== b.tx) rememberRefused(before);
   try {
     localStorage.setItem(PENDING_KEY, JSON.stringify({ tx: b.tx, plan, ts: Date.now() } satisfies Pending));
   } catch {
@@ -154,6 +156,11 @@ export async function licensesEnabled(): Promise<boolean> {
   }
 }
 
+/** Seuls ces refus retirent le Premium. Tout le reste (limite atteinte, panne, téléphone mal enregistré) le laisse courir jusqu'à sa date de fin. */
+const REVOKING = ["revoked", "expired", "unknown", "product"];
+export const revokesPremium = (r: { ok: boolean; code?: string; network?: boolean }): boolean =>
+  !r.ok && !r.network && REVOKING.includes(r.code ?? "");
+
 export type LicenseResult =
   | { ok: true; plan: PaidPlan; until: number | null; devicesLeft?: number }
   | { ok: false; code: string; error: string; network?: boolean };
@@ -178,7 +185,7 @@ async function licenseCall(route: "activate" | "recheck", key: string): Promise<
       ok: false,
       code: b.code ?? String(r.status),
       error: b.error ?? "Activation impossible pour le moment",
-      network: r.status >= 500,
+      network: r.status >= 500 || r.status === 429,
     };
   } catch {
     return { ok: false, code: "network", error: "Pas de connexion. Active tes données et réessaie.", network: true };

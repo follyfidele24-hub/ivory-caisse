@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { Cloud, CloudOff, Copy, Link2, Lock, MessageCircle, RefreshCw, Smartphone, UserPlus } from "lucide-react";
 import { useStore } from "../lib/store";
 import { cloudReady } from "../lib/sync/fb";
+import { buildBackup, saveBackup } from "../lib/backup";
 import { preloadOwnerLogin, type Invite } from "../lib/sync/shop";
 import { Btn, Sheet } from "./ui";
 
 /** Le patron met sa boutique en ligne et invite ses vendeurs, chacun sur son téléphone. */
 export default function ShopCard({ onPremium, notify }: { onPremium: () => void; notify: (m: string) => void }) {
-  const { profile, shopLink, syncStatus, connectShop, inviteStaff, staff, txns } = useStore();
+  const { profile, shopLink, syncStatus, connectShop, inviteStaff, staff, txns, debts, products, sellers } = useStore();
   const [busy, setBusy] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -138,7 +139,20 @@ export default function ShopCard({ onPremium, notify }: { onPremium: () => void;
           Nouvelle boutique : elle est créée avec les {txns.length} mouvement(s) de ce téléphone.
           Boutique déjà en ligne (autre téléphone à toi) : ce téléphone récupère ses ventes et ses données locales sont remplacées.
         </p>
-        <div className="mt-5 grid grid-cols-2 gap-2.5">
+        {txns.length > 0 && (
+          <Btn
+            variant="soft"
+            className="mt-4 w-full"
+            onClick={() =>
+              void saveBackup(buildBackup({ profile, txns, debts, products, sellers }))
+                .then((r) => r !== "cancelled" && notify("Sauvegarde faite, tu peux continuer"))
+                .catch(() => notify("Sauvegarde impossible sur ce téléphone"))
+            }
+          >
+            Sauvegarder d'abord ce téléphone
+          </Btn>
+        )}
+        <div className="mt-3 grid grid-cols-2 gap-2.5">
           <Btn variant="soft" onClick={() => setConfirmReplace(false)}>Annuler</Btn>
           <Btn onClick={() => { setConfirmReplace(false); void connect(); }}>Continuer</Btn>
         </div>

@@ -39,6 +39,14 @@ beforeEach(async () => {
 });
 
 const as = (uid: string) => env.authenticatedContext(uid).firestore();
+/** Compte Google (les vendeurs, eux, sont anonymes) */
+const google = (uid: string) => env.authenticatedContext(uid, { firebase: { sign_in_provider: "google.com" } } as never).firestore();
+/** Contenus tels que l'app d'un vendeur les écrit */
+const sale = (id: string, over = {}) => ({ id, type: "sale", amount: 500, category: "Vente", note: "Pain", ts: 1, by: "Awa", seller: "Awa", ...over });
+const line = (id: string, over = {}) => ({ id, ts: 1, who: "Awa", staff: true, action: "sale", text: "Vente", ...over });
+const client = (id: string, over = {}) => ({ id, name: "Koffi", phone: "0700000000", dir: "credit", created: 1, ...over });
+const move = (debtId: string, id: string, over = {}) => ({ debtId, list: "entries", move: { id, amount: 1000, note: "", ts: 1, by: "Awa", ...over } });
+const put = (uid: string, kind: string, id: string, v: unknown, extra = {}) => setDoc(doc(as(uid), `shops/${S}/items/${kind}~${id}`), item(kind, id, v, uid, extra));
 
 describe("propriétaire", () => {
   test("lit et écrit tous les types", async () => {
@@ -51,20 +59,20 @@ describe("propriétaire", () => {
     await assertSucceeds(getDoc(doc(as("newowner"), "shops/s-newowner")));
   });
   test("crée sa boutique et sa fiche membre dans le même lot", async () => {
-    const db = as("newowner");
+    const db = google("newowner");
     const b = writeBatch(db);
     b.set(doc(db, "shops/s-newowner"), { name: "Boutique", currency: "XOF", ownerUid: "newowner", created: 1 });
     b.set(doc(db, "shops/s-newowner/members/newowner"), { role: "owner", name: "Kouassi", joined: 1 });
     await assertSucceeds(b.commit());
   });
   test("ne peut pas créer une boutique sous un identifiant qui n'est pas le sien", async () => {
-    await assertFails(setDoc(doc(as("newowner"), "shops/s-quelquun"), { name: "X", currency: "XOF", ownerUid: "newowner", created: 1 }));
+    await assertFails(setDoc(doc(google("newowner"), "shops/s-quelquun"), { name: "X", currency: "XOF", ownerUid: "newowner", created: 1 }));
   });
   test("ne lit pas la boutique absente d'un autre", async () => {
     await assertFails(getDoc(doc(as("intrus"), "shops/s-newowner")));
   });
   test("ne peut pas créer une boutique au nom d'un autre", async () => {
-    await assertFails(setDoc(doc(as("intrus"), "shops/shop3"), { name: "X", currency: "XOF", ownerUid: "owner", created: 1 }));
+    await assertFails(setDoc(doc(google("intrus"), "shops/shop3"), { name: "X", currency: "XOF", ownerUid: "owner", created: 1 }));
   });
   test("crée une invitation pour sa boutique", async () => {
     await assertSucceeds(setDoc(doc(as("owner"), "invites/NEWCODE1"), { shopId: S, name: "Ali", expires: Date.now() + HOUR, used: false }));
@@ -73,9 +81,13 @@ describe("propriétaire", () => {
 
 describe("vendeur actif", () => {
   test("écrit ventes, stock, crédits, journal, clôtures", async () => {
-    const db = as("awa");
-    for (const k of ["txn", "stock", "debt", "dmove", "journal", "closure"])
-      await assertSucceeds(setDoc(doc(db, `shops/${S}/items/${k}~a1`), item(k, "a1", { a: 1 }, "awa")));
+    await assertSucceeds(put("awa", "txn", "a1", sale("a1")));
+    await assertSucceeds(put("awa", "txn", "a3", sale("a3", { type: "expense", review: "pending" })));
+    await assertSucceeds(put("awa", "stock", "a1", { pid: "p1", d: -1 }));
+    await assertSucceeds(put("awa", "debt", "a1", client("a1")));
+    await assertSucceeds(put("awa", "dmove", "a1~entries~m1", move("a1", "m1")));
+    await assertSucceeds(put("awa", "journal", "a1", line("a1")));
+    await assertSucceeds(put("awa", "closure", "a1", line("a1", { expected: 500 })));
   });
   test("refusé sur produits, équipe, règles", async () => {
     const db = as("awa");
@@ -86,10 +98,10 @@ describe("vendeur actif", () => {
     await assertFails(setDoc(doc(as("moussa"), `shops/${S}/items/staff~Moussa`), item("staff", "Moussa", { name: "Moussa", active: true, created: 1 }, "moussa")));
   });
   test("ne peut pas signer au nom d'un autre", async () => {
-    await assertFails(setDoc(doc(as("awa"), `shops/${S}/items/txn~a2`), item("txn", "a2", { a: 1 }, "owner")));
+    await assertFails(setDoc(doc(as("awa"), `shops/${S}/items/txn~a2`), item("txn", "a2", sale("a2"), "owner")));
   });
   test("identifiant de document incohérent refusé", async () => {
-    await assertFails(setDoc(doc(as("awa"), `shops/${S}/items/txn~zzz`), item("txn", "a2", { a: 1 }, "awa")));
+    await assertFails(setDoc(doc(as("awa"), `shops/${S}/items/txn~zzz`), item("txn", "a2", sale("a2"), "awa")));
   });
   test("variation de stock : ni modifiable ni supprimable", async () => {
     const db = as("owner");
@@ -98,13 +110,45 @@ describe("vendeur actif", () => {
   });
   test("annuler sa vente : la marque de suppression passe", async () => {
     const db = as("awa");
-    await assertSucceeds(setDoc(doc(db, `shops/${S}/items/txn~t9`), item("txn", "t9", { a: 1 }, "awa")));
+    await assertSucceeds(setDoc(doc(db, `shops/${S}/items/txn~t9`), item("txn", "t9", sale("t9"), "awa")));
     await assertSucceeds(setDoc(doc(db, `shops/${S}/items/txn~t9`), item("txn", "t9", null, "awa", { del: true })));
   });
   test("lit le nom de la boutique, pas la liste des membres", async () => {
     const db = as("awa");
     await assertSucceeds(getDoc(doc(db, "shops", S)));
     await assertFails(getDocs(collection(db, `shops/${S}/members`)));
+  });
+});
+
+describe("vendeur malhonnête", () => {
+  test("une vente ne peut pas en remplacer une autre", async () => {
+    await assertFails(put("awa", "txn", "faux", sale("t-patron", { amount: 1 })));
+    await assertFails(put("awa", "journal", "j1", line("j2")));
+    await assertFails(put("awa", "dmove", "d1~entries~m1", move("d1", "m2")));
+  });
+  test("pas de ligne au nom du patron ou d'une collègue", async () => {
+    await assertFails(put("awa", "txn", "b1", sale("b1", { by: "Fatou" })));
+    await assertFails(put("awa", "journal", "b1", line("b1", { who: "Patron" })));
+    await assertFails(put("awa", "journal", "b2", line("b2", { staff: false })));
+    await assertFails(put("awa", "closure", "b1", line("b1", { who: "Patron" })));
+    await assertFails(put("awa", "dmove", "d1~entries~m1", move("d1", "m1", { by: "Patron" })));
+  });
+  test("ne valide pas sa propre dépense, pas de montant négatif", async () => {
+    await assertFails(put("awa", "txn", "c1", sale("c1", { type: "expense", review: "ok" })));
+    await assertFails(put("awa", "txn", "c2", sale("c2", { amount: -500 })));
+  });
+  test("ne réécrit pas le montant de sa vente", async () => {
+    await assertSucceeds(put("awa", "txn", "c3", sale("c3")));
+    await assertFails(put("awa", "txn", "c3", sale("c3", { amount: 1 })));
+  });
+  test("crédit client : ni suppression ni changement, seulement la relance", async () => {
+    await assertSucceeds(put("owner", "debt", "k1", client("k1")));
+    await assertFails(put("awa", "debt", "k1", null, { del: true }));
+    await assertFails(put("awa", "debt", "k1", client("k1", { phone: "0101010101" })));
+    await assertSucceeds(put("awa", "debt", "k1", client("k1", { remindedAt: 5 })));
+  });
+  test("une vente avec une date fausse passe (téléphone mal réglé)", async () => {
+    await assertSucceeds(put("awa", "txn", "c4", sale("c4", { ts: 0 })));
   });
 });
 
@@ -118,8 +162,8 @@ describe("abonnement partagé par la boutique", () => {
     await assertSucceeds(getDoc(doc(as("awa"), "shops", S)));
   });
   test("à la création aussi, la date de fin doit être un nombre ou null", async () => {
-    await assertFails(setDoc(doc(as("neuf"), "shops/s-neuf"), { name: "X", currency: "XOF", ownerUid: "neuf", created: 1, premiumUntil: "toujours" }));
-    await assertSucceeds(setDoc(doc(as("neuf2"), "shops/s-neuf2"), { name: "X", currency: "XOF", ownerUid: "neuf2", created: 1, premiumUntil: null }));
+    await assertFails(setDoc(doc(google("neuf"), "shops/s-neuf"), { name: "X", currency: "XOF", ownerUid: "neuf", created: 1, premiumUntil: "toujours" }));
+    await assertSucceeds(setDoc(doc(google("neuf2"), "shops/s-neuf2"), { name: "X", currency: "XOF", ownerUid: "neuf2", created: 1, premiumUntil: null }));
   });
   test("pas de champ inconnu dans la fiche boutique", async () => {
     await assertFails(updateDoc(doc(as("owner"), "shops", S), { pirate: 1 }));
@@ -133,7 +177,7 @@ describe("révocation et ventes des autres", () => {
     });
     const db = as("awa");
     await assertFails(getDocs(collection(db, `shops/${S}/items`)));
-    await assertFails(setDoc(doc(db, `shops/${S}/items/txn~x9`), item("txn", "x9", { a: 1 }, "awa")));
+    await assertFails(setDoc(doc(db, `shops/${S}/items/txn~x9`), item("txn", "x9", sale("x9"), "awa")));
   });
   test("accès retiré (marque de suppression) : téléphone coupé", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -147,7 +191,7 @@ describe("révocation et ventes des autres", () => {
     await assertFails(setDoc(doc(db, `shops/${S}/items/txn~t-patron`), item("txn", "t-patron", { a: 2 }, "awa")));
   });
   test("le patron peut valider ou annuler la vente d'un vendeur", async () => {
-    await assertSucceeds(setDoc(doc(as("awa"), `shops/${S}/items/txn~t-awa`), item("txn", "t-awa", { a: 1 }, "awa")));
+    await assertSucceeds(setDoc(doc(as("awa"), `shops/${S}/items/txn~t-awa`), item("txn", "t-awa", sale("t-awa"), "awa")));
     await assertSucceeds(setDoc(doc(as("owner"), `shops/${S}/items/txn~t-awa`), item("txn", "t-awa", { a: 1, review: "ok" }, "owner")));
   });
 });
@@ -156,7 +200,7 @@ describe("vendeur suspendu et inconnus", () => {
   test("vendeur suspendu : ni lecture ni écriture", async () => {
     const db = as("moussa");
     await assertFails(getDocs(collection(db, `shops/${S}/items`)));
-    await assertFails(setDoc(doc(db, `shops/${S}/items/txn~m1`), item("txn", "m1", { a: 1 }, "moussa")));
+    await assertFails(setDoc(doc(db, `shops/${S}/items/txn~m1`), item("txn", "m1", sale("m1", { by: "Moussa" }), "moussa")));
   });
   test("inconnu connecté : refusé", async () => {
     const db = as("intrus");
@@ -203,6 +247,36 @@ describe("rejoindre une boutique", () => {
   });
   test("consommer une invitation sans devenir membre : refusé", async () => {
     await assertFails(updateDoc(doc(as("fatou"), "invites/K7P2M9XA"), { used: true, usedBy: "fatou" }));
+  });
+});
+
+describe("marque d'accès séparée du code d'invitation", () => {
+  const joinWith = (invite: string) => {
+    const db = as("ali");
+    const b = writeBatch(db);
+    b.set(doc(db, `shops/${S}/members/ali`), { role: "staff", name: "Ali", invite, code: "GRANT234", joined: 1 });
+    b.update(doc(db, "invites/GRANT234"), { used: true, usedBy: "ali" });
+    return b.commit();
+  };
+  beforeEach(async () => {
+    await assertSucceeds(setDoc(doc(as("owner"), "invites/GRANT234"), { shopId: S, name: "Ali", expires: Date.now() + HOUR, used: false, grant: "MARQUE" }));
+    await assertSucceeds(put("owner", "staff", "Ali", { name: "Ali", active: true, created: 1, invite: "MARQUE" }));
+  });
+  test("le bon code donne accès", async () => {
+    await assertSucceeds(joinWith("MARQUE"));
+    await assertSucceeds(getDocs(collection(as("ali"), `shops/${S}/items`)));
+  });
+  test("une marque inventée est refusée", async () => {
+    await assertFails(joinWith("AUTRE"));
+  });
+  test("la marque vue par une collègue ne permet pas de rejoindre", async () => {
+    const db = as("voleuse");
+    const b = writeBatch(db);
+    b.set(doc(db, `shops/${S}/members/voleuse`), { role: "staff", name: "Ali", invite: "MARQUE", code: "MARQUE", joined: 1 });
+    await assertFails(b.commit());
+  });
+  test("un compte anonyme ne peut pas créer de boutique", async () => {
+    await assertFails(setDoc(doc(as("anonyme"), "shops/s-anonyme"), { name: "X", currency: "XOF", ownerUid: "anonyme", created: 1 }));
   });
 });
 

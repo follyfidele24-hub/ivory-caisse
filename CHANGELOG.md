@@ -1,5 +1,17 @@
 # Ivory Caisse — Journal des changements
 
+## 2.14.1 — corrections de la relecture de sécurité
+
+- Une vendeuse suspendue, réinvitée ou qui oublie son PIN ne perd plus ses ventes hors ligne : elles attendent sur son téléphone et partent dès que l'accès revient (même prénom).
+- Une limite de demandes ou une panne du serveur ne retire plus jamais le Premium d'un client à jour.
+- Un second essai de paiement n'oublie plus le premier.
+- Règles de la base : un vendeur n'écrit que des lignes à son nom ; il ne peut ni remplacer la vente d'un autre, ni réécrire un montant, ni supprimer un crédit client.
+- Les codes d'invitation en attente ne sont plus visibles des autres vendeurs.
+- Première mise en ligne interrompue : l'historique du téléphone est envoyé, plus jamais effacé. Sauvegarde proposée avant de relier un téléphone.
+- Deux onglets ouverts ne s'écrasent plus.
+- Paiement : 8 essais par heure et par téléphone, sans consommer le quota d'écritures.
+- Ordre de mise en ligne : publier `firestore.rules` AVANT l'app (les nouvelles invitations sont refusées par les anciennes règles).
+
 ## 2.14.0 — boutique connectée en ligne
 
 - Boutique connectée et sauvegarde en ligne activées (Firebase, Europe).

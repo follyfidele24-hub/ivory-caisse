@@ -35,7 +35,9 @@ service cloud.firestore {
     match /shops/{s} {
       allow get: if ownShopId(s) || canUse(s);
       allow list: if false;
-      allow create: if ownShopId(s) && request.resource.data.ownerUid == request.auth.uid
+      // Compte Google obligatoire : un compte anonyme jetable ne peut pas remplir la base de boutiques vides.
+      allow create: if ownShopId(s) && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.keys().hasOnly(['name', 'currency', 'ownerUid', 'created', 'premiumUntil'])
         && (!('premiumUntil' in request.resource.data) || request.resource.data.premiumUntil == null || request.resource.data.premiumUntil is number);
       // premiumUntil : date de fin du Premium du patron (null = sans fin), lue par les téléphones vendeurs.
@@ -56,8 +58,8 @@ service cloud.firestore {
           ||
           // Un vendeur rejoint avec une invitation valide, consommée dans le même lot.
           (request.resource.data.role == 'staff'
-            && request.resource.data.keys().hasOnly(['role', 'name', 'invite', 'joined'])
-            && joinOk(s, request.resource.data.invite, request.resource.data.name))
+            && request.resource.data.keys().hasOnly(['role', 'name', 'invite', 'code', 'joined'])
+            && joinOk(s, request.resource.data.get('code', request.resource.data.invite), request.resource.data.name, request.resource.data.invite))
         );
         allow update: if false;
         allow delete: if isOwner(s);
@@ -65,13 +67,12 @@ service cloud.firestore {
 
       match /items/{key} {
         allow read: if canUse(s);
-        allow create: if canUse(s) && validItem(key) && kindAllowed(s, request.resource.data.kind);
+        allow create: if canUse(s) && validItem(key) && (isOwner(s) || staffCreate(s));
         // Les éléments « ajout seul » ne changent jamais ; les autres se remplacent (y compris marque de suppression).
-        allow update: if canUse(s) && validItem(key) && kindAllowed(s, request.resource.data.kind)
+        allow update: if canUse(s) && validItem(key)
           && request.resource.data.kind == resource.data.kind
           && request.resource.data.kind in ['txn', 'product', 'debt', 'staff', 'rules']
-          // Un vendeur ne modifie ni n'annule que ses propres ventes et dépenses
-          && (isOwner(s) || resource.data.kind != 'txn' || resource.data.by == request.auth.uid);
+          && (isOwner(s) || staffUpdate());
         allow delete: if false;
       }
     }
@@ -83,23 +84,47 @@ service cloud.firestore {
         && d.u is number && d.by == request.auth.uid
         && d.keys().hasOnly(['kind', 'id', 'v', 'u', 'by', 'del']);
     }
-    function kindAllowed(s, kind) {
-      return isOwner(s) || kind in ['txn', 'stock', 'debt', 'dmove', 'journal', 'closure'];
+    // Ce qu'un vendeur peut ajouter : des lignes à SON nom, dont le contenu correspond au document.
+    // L'heure d'une vente n'est pas contrôlée : un téléphone mal réglé ne doit jamais perdre une vente.
+    function staffCreate(s) {
+      let d = request.resource.data;
+      let me = get(memberPath(s)).data.name;
+      return (d.kind == 'txn' && (d.get('del', false) == true || staffTxn(d, me)))
+        || (d.kind == 'stock' && d.v.pid is string && d.v.d is number)
+        || (d.kind == 'debt' && d.get('del', false) == false && d.v.id == d.id && d.v.name is string && d.v.created is number)
+        || (d.kind == 'dmove' && staffMove(d, me))
+        || (d.kind in ['journal', 'closure'] && d.v.id == d.id && d.v.ts is number && d.v.who == me && d.v.staff == true);
+    }
+    function staffTxn(d, me) {
+      return d.v.id == d.id && d.v.type in ['sale', 'expense'] && d.v.amount is number && d.v.amount >= 0
+        && d.v.ts is number && d.v.by == me && d.v.get('review', 'pending') == 'pending';
+    }
+    function staffMove(d, me) {
+      return d.v.list in ['entries', 'payments'] && d.v.move.amount is number && d.v.move.ts is number
+        && d.v.move.by == me && d.id == d.v.debtId + '~' + d.v.list + '~' + d.v.move.id;
+    }
+    // Ce qu'un vendeur peut changer : annuler SA saisie, ou noter une relance sur une fiche crédit. Rien d'autre.
+    function staffUpdate() {
+      let d = request.resource.data;
+      return (d.kind == 'txn' && resource.data.by == request.auth.uid && d.get('del', false) == true)
+        || (d.kind == 'debt' && d.get('del', false) == false && resource.data.get('del', false) == false
+          && d.v.diff(resource.data.v).affectedKeys().hasOnly(['remindedAt']));
     }
 
     // ---------- Invitations ----------
     function invitePath(code) { return /databases/$(db)/documents/invites/$(code); }
-    function joinOk(s, code, name) {
+    function joinOk(s, code, name, grant) {
       let inv = get(invitePath(code)).data;
       let after = getAfter(invitePath(code)).data;
-      return inv.shopId == s && inv.name == name && inv.used == false && inv.expires > request.time.toMillis()
+      // « grant » : marque d'accès de la fiche vendeur. L'équipe la voit, mais elle ne permet pas de rejoindre.
+      return inv.shopId == s && inv.name == name && inv.get('grant', code) == grant && inv.used == false && inv.expires > request.time.toMillis()
         && after.used == true && after.usedBy == request.auth.uid;
     }
     match /invites/{code} {
       allow get: if signedIn();
       allow list: if false;
       allow create: if isOwner(request.resource.data.shopId)
-        && request.resource.data.keys().hasOnly(['shopId', 'name', 'expires', 'used'])
+        && request.resource.data.keys().hasOnly(['shopId', 'name', 'expires', 'used', 'grant'])
         && request.resource.data.used == false && !request.resource.data.name.matches('.*[/~].*');
       // Consommée seulement par celui qui devient membre dans le même lot.
       allow update: if signedIn() && resource.data.used == false
