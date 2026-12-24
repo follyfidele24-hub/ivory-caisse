@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Cloud, CloudOff, Copy, Link2, Lock, MessageCircle, RefreshCw, Smartphone, UserPlus } from "lucide-react";
 import { useStore } from "../lib/store";
 import { cloudReady } from "../lib/sync/fb";
-import type { Invite } from "../lib/sync/shop";
+import { preloadOwnerLogin, type Invite } from "../lib/sync/shop";
 import { Btn, Sheet } from "./ui";
 
 /** Le patron met sa boutique en ligne et invite ses vendeurs, chacun sur son téléphone. */
@@ -94,7 +94,11 @@ export default function ShopCard({ onPremium, notify }: { onPremium: () => void;
             variant={isFree ? "soft" : "brand"}
             className="mt-4 w-full"
             disabled={busy}
-            onClick={() => (isFree ? onPremium() : setConfirmReplace(true))}
+            onClick={() => {
+              if (isFree) return onPremium();
+              void preloadOwnerLogin().catch(() => undefined);
+              setConfirmReplace(true);
+            }}
           >
             {isFree ? <Lock size={15} /> : <Link2 size={15} />}
             {isFree ? "Réservé au Premium — Débloquer" : busy ? "Connexion…" : "Connecter ma boutique avec Google"}

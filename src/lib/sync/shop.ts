@@ -16,6 +16,11 @@ export interface OwnerConnect {
   created: boolean;
 }
 
+/** Charge la connexion à l'avance : sur réseau lent, la fenêtre Google s'ouvre trop tard après le clic et le téléphone la bloque. */
+export async function preloadOwnerLogin(): Promise<void> {
+  await Promise.all([auth(), import("firebase/auth")]);
+}
+
 /** Connexion Google du patron, puis création (ou reprise) de sa boutique. */
 export async function connectOwner(shopName: string, currency: string, ownerName: string): Promise<OwnerConnect> {
   const au = await auth();

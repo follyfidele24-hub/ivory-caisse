@@ -1,5 +1,11 @@
 # Ivory Caisse — Journal des changements
 
+## 2.14.0 — boutique connectée en ligne
+
+- Boutique connectée et sauvegarde en ligne activées (Firebase, Europe).
+- Politique de confidentialité mise à jour : ce qui part en ligne, où, et comment le faire supprimer.
+- FAQ : le Premium s'active tout seul après le paiement.
+
 ## 2.13.2 — sécurité
 
 - PIN : après 5 erreurs, le clavier se met en pause (30 s, puis 1, 5 et 15 min). Recharger la page n'y change rien. La tentative est notée au journal.

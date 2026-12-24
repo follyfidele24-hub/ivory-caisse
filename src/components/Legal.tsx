@@ -73,12 +73,12 @@ const DOCS: Record<LegalDoc, { title: string; intro: string; sections: Section[]
       },
       {
         h: "2. Données stockées sur votre appareil",
-        p: "Vos ventes, dépenses, crédits, stock, équipe et profil sont enregistrés localement sur votre téléphone. Ils ne quittent jamais votre appareil tant que vous ne les partagez pas" + (cloudReady ? " ou ne les sauvegardez pas dans le cloud." : "."),
+        p: "Vos ventes, dépenses, crédits, stock, équipe et profil sont enregistrés localement sur votre téléphone. Ils ne quittent jamais votre appareil tant que vous ne les partagez pas" + (cloudReady ? ", ne les sauvegardez pas en ligne ou ne connectez pas votre boutique." : "."),
       },
       {
-        h: "3. Sauvegarde cloud (option Premium)",
+        h: "3. Services en ligne (options Premium)",
         p: cloudReady
-          ? "Si vous activez la sauvegarde cloud, vos données chiffrées sont envoyées sur nos serveurs (Firebase) associées au code secret que vous choisissez, afin de les restaurer en cas de perte du téléphone."
+          ? "Deux options, jamais activées sans votre action. Sauvegarde en ligne : une copie de vos ventes, dépenses, crédits (noms et numéros des clients compris) et stock est enregistrée sous un code secret généré par l'application. Toute personne qui a ce code peut lire la copie : ne le partagez pas. Boutique connectée : ces mêmes données, le journal et les clôtures sont partagés entre votre téléphone et ceux des vendeurs que vous invitez ; le patron se connecte avec son compte Google (nom et adresse e-mail). L'hébergement est assuré par Google Firebase, en Europe. Les échanges sont chiffrés pendant le transfert. Vos PIN ne sont jamais envoyés. Pour faire supprimer vos données en ligne, écrivez-nous."
           : "La sauvegarde cloud n'est pas encore proposée : vos données commerciales ne sont pas envoyées sur nos serveurs. Lorsqu'elle sera disponible, elle restera facultative et cette politique sera mise à jour avant son activation.",
       },
       {
