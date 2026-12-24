@@ -10,6 +10,7 @@
 - Première mise en ligne interrompue : l'historique du téléphone est envoyé, plus jamais effacé. Sauvegarde proposée avant de relier un téléphone.
 - Deux onglets ouverts ne s'écrasent plus.
 - Paiement : 8 essais par heure et par téléphone, sans consommer le quota d'écritures.
+- APK Android 2.14.1 (versionCode 2141), signé avec la même clé que la 2.10.1 : il s'installe par-dessus sans perdre les ventes.
 - Ordre de mise en ligne : publier `firestore.rules` AVANT l'app (les nouvelles invitations sont refusées par les anciennes règles).
 
 ## 2.14.0 — boutique connectée en ligne
