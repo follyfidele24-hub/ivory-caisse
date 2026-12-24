@@ -5,6 +5,7 @@ import { BrandMark, Btn } from "./ui";
 import PinPad from "./PinPad";
 import { useStore, weakPin } from "../lib/store";
 import { whatsappLink } from "../lib/contact";
+import { OWNER_GUARD, pinWait, RECOVER_GUARD, staffGuard, waitLabel } from "../lib/pinGuard";
 
 type Step = { kind: "who" } | { kind: "pin"; who: string | null } | { kind: "recover" };
 
@@ -34,7 +35,8 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     }
     const r = recoverOwner(secret, newPin);
     if (!r.ok) {
-      setRecErr(r.why);
+      const w = pinWait(RECOVER_GUARD);
+      setRecErr(w > 0 ? `Trop d'essais. Réessaie dans ${waitLabel(w)}` : r.why);
       return;
     }
     onUnlock();
@@ -96,7 +98,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
             <p className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-muted">
               <Lock size={11} aria-hidden="true" /> {step.who ? "Entre ton code PIN vendeur" : "Entre ton code PIN patron"}
             </p>
-            <PinPad onComplete={tryPin(step.who)} />
+            <PinPad key={step.who ?? "patron"} guard={step.who ? staffGuard(step.who) : OWNER_GUARD} onComplete={tryPin(step.who)} />
             <div className="mt-6 flex w-full flex-col items-center gap-3">
               {rolesOn && (
                 <button onClick={() => setStep({ kind: "who" })} className="tap flex items-center gap-1 text-xs font-bold text-muted">

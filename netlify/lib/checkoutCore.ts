@@ -92,8 +92,9 @@ function fallbackEmail(env: CheckoutEnv, tx: string): string | null {
 export async function rateLimited(kv: CheckoutKV, id: string, max: number, now = Date.now()): Promise<boolean> {
   const k = `rl:${id}:${Math.floor(now / 3600_000)}`;
   const n = Number((await kv.get(k)) ?? 0) + 1;
+  if (n > max) return true; // pas d'écriture : un abus ne doit pas vider le quota de stockage
   await kv.set(k, n);
-  return n > max;
+  return false;
 }
 
 const newTx = () => {

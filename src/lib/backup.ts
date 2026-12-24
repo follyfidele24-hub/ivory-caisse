@@ -1,4 +1,4 @@
-import type { Debt, Product, Profile, Txn } from "./store";
+import type { Debt, DebtMove, Product, Profile, Txn } from "./store";
 
 /**
  * Sauvegarde locale en fichier : sans compte, sans internet.
@@ -18,8 +18,15 @@ export interface BackupFile {
 
 export const BACKUP_EVERY_DAYS = 7;
 
+/** Le fichier part souvent sur WhatsApp : jamais de PIN, de code de secours ni de clé de licence dedans. */
+export function publicProfile(p: Profile | null): Profile | null {
+  if (!p) return null;
+  const { pin: _pin, recovery: _rec, licenseKey: _key, licenseCheckedAt: _chk, lastPaymentTx: _tx, ...rest } = p;
+  return rest;
+}
+
 export function buildBackup(d: Omit<BackupFile, "app" | "version" | "exportedAt">): BackupFile {
-  return { app: "ivory-caisse", version: 1, exportedAt: new Date().toISOString(), ...d };
+  return { app: "ivory-caisse", version: 1, exportedAt: new Date().toISOString(), ...d, profile: publicProfile(d.profile) };
 }
 
 const fileName = (shop?: string) =>
@@ -55,6 +62,25 @@ export async function saveBackup(b: BackupFile): Promise<"shared" | "downloaded"
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
 
+/* Un ancien fichier peut manquer d'un champ secondaire : on le complète. Seul un montant illisible fait refuser. */
+const num = (v: unknown, d = 0) => (isNum(v) ? v : d);
+const moves = (v: unknown): DebtMove[] | null => {
+  const list = v ?? [];
+  if (!Array.isArray(list)) return null;
+  const ok = list.every((m) => !!m && isStr(m.id) && isNum(m.amount) && isNum(m.ts));
+  return ok ? list.map((m) => ({ ...m, note: isStr(m.note) ? m.note : "" })) : null;
+};
+const debt = (d: Debt | null): Debt | null => {
+  if (!d || !isStr(d.id) || !isStr(d.name)) return null;
+  const entries = moves(d.entries);
+  const payments = moves(d.payments);
+  return entries && payments ? { ...d, phone: isStr(d.phone) ? d.phone : "", created: num(d.created), entries, payments } : null;
+};
+const product = (p: Product | null): Product | null =>
+  !p || !isStr(p.id) || !isStr(p.name) || !isNum(p.price)
+    ? null
+    : { ...p, cost: num(p.cost), stock: num(p.stock), alert: num(p.alert), ts: num(p.ts) };
+
 /** Lit et vérifie un fichier de sauvegarde. Lève une erreur lisible si invalide. */
 export async function readBackup(file: File): Promise<BackupFile> {
   if (file.size > 25 * 1024 * 1024) throw new Error("Fichier trop gros");
@@ -73,14 +99,19 @@ export async function readBackup(file: File): Promise<BackupFile> {
       !!t && isStr(t.id) && (t.type === "sale" || t.type === "expense") && isNum(t.amount) && isNum(t.ts)
   );
   if (txns.length !== o.txns.length) throw new Error("Sauvegarde abîmée : certains mouvements sont illisibles");
+  const debts = o.debts.map(debt).filter((d) => d !== null);
+  if (debts.length !== o.debts.length) throw new Error("Sauvegarde abîmée : certains crédits sont illisibles");
+  const rawProducts: Product[] = Array.isArray(o.products) ? o.products : [];
+  const products = rawProducts.map(product).filter((p) => p !== null);
+  if (products.length !== rawProducts.length) throw new Error("Sauvegarde abîmée : certains articles sont illisibles");
   return {
     app: "ivory-caisse",
     version: 1,
     exportedAt: isStr(o.exportedAt) ? o.exportedAt : "",
-    profile: o.profile ?? null,
+    profile: publicProfile(o.profile ?? null),
     txns,
-    debts: o.debts as Debt[],
-    products: Array.isArray(o.products) ? (o.products as Product[]) : [],
+    debts,
+    products,
     sellers: Array.isArray(o.sellers) ? o.sellers.filter(isStr) : [],
   };
 }

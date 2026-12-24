@@ -23,3 +23,5 @@ npx vite build --outDir /tmp/dist-shop && (cd /tmp/dist-shop && python3 -m http.
 |---|---|---|
 | `paiement_premium.py` | Achat Premium : numéro prérempli, validation, retour de paiement, Premium actif sans clé à copier (serveur simulé) | `npm run build` servi sur 4176 |
 | `abonnement_boutique.py` | Abonnement de la boutique : pause chez le patron et la vendeuse, ventes gardées en file, reprise au renouvellement, redémarrage d'un téléphone vendeur | comme `boutique_connectee.py` |
+
+| `securite.py` | Frein sur les PIN, CSP sur tous les écrans, exports, compteur insensible au code injecté | `dist` servi sur 4176 avec les en-têtes de `public/_headers` |

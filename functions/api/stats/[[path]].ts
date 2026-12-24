@@ -1,4 +1,5 @@
 import { CORS, json, type Ctx } from "../../_lib.ts";
+import { overLimit, tooMany } from "../../_limit.ts";
 
 /**
  * Statistiques anonymes (Cloudflare) — mêmes routes que la version Netlify :
@@ -6,7 +7,8 @@ import { CORS, json, type Ctx } from "../../_lib.ts";
  * Stockage : KV « IVORY_KV », préfixe stats/dev/.
  */
 
-/* Empreinte SHA-256 du code administrateur (le code lui-même n'est pas dans le dépôt) */
+/* Empreinte de secours. Préférer la variable secrète STATS_ADMIN_HASH : une empreinte visible dans un
+   dépôt public permet d'essayer des codes hors ligne, sans limite. */
 const ADMIN_HASH = "3e184d04f913cb5e88aa644fd0eaadf60c293e8ef46576af197eb57d91d17ac6";
 
 type Trial = "none" | "active" | "ended";
@@ -25,6 +27,7 @@ interface Device {
 }
 
 const ID_RE = /^[a-f0-9-]{36}$/;
+const VERSION_RE = /^\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 const PLANS: Plan[] = ["free", "pro", "shop", "year", "life"];
 const TRIALS: Trial[] = ["none", "active", "ended"];
 const DAY = 86_400_000;
@@ -40,6 +43,7 @@ export const onRequest = async ({ request: req, env }: Ctx) => {
   const store = env.IVORY_KV;
 
   if (url.pathname.endsWith("/ping") && req.method === "POST") {
+    if (await tooMany("ping", req, 120)) return new Response(null, { status: 204, headers: CORS });
     let b: Record<string, unknown>;
     try {
       b = await req.json();
@@ -50,15 +54,18 @@ export const onRequest = async ({ request: req, env }: Ctx) => {
     const plan = String(b.plan ?? "") as Plan;
     const trial = String(b.trial ?? "") as Trial;
     if (!ID_RE.test(id) || !PLANS.includes(plan) || !TRIALS.includes(trial)) return json(422, { ok: false });
+    const v = VERSION_RE.test(String(b.v)) ? String(b.v) : "";
     const now = Date.now();
     const today = new Date(now).toISOString().slice(0, 10);
     const key = `dev/${id}`;
     const old = ((await store.get(`stats/${key}`, "json")) as Device | null) ?? null;
+    /* Une écriture par jour et par téléphone suffit : le quota KV gratuit sert aussi aux paiements */
+    if (old && old.days.includes(today) && old.v === v && old.plan === plan && old.trial === trial) return new Response(null, { status: 204, headers: CORS });
     const days = old ? (old.days.includes(today) ? old.days : [...old.days, today].slice(-60)) : [today];
     const rec: Device = {
       first: old?.first ?? now,
       last: now,
-      v: String(b.v ?? "").slice(0, 12),
+      v,
       plan,
       trial,
       native: Boolean(b.native),
@@ -70,8 +77,12 @@ export const onRequest = async ({ request: req, env }: Ctx) => {
   }
 
   if (url.pathname.endsWith("/summary") && req.method === "GET") {
+    if (await overLimit("admin", req, 10)) return json(429, { ok: false, error: "Trop d'essais. Réessaie dans une heure." });
     const given = req.headers.get("x-admin-key") ?? "";
-    if (!given || (await sha256(given.trim().toUpperCase())) !== ADMIN_HASH) return json(401, { ok: false, error: "Code administrateur incorrect" });
+    if (!given || (await sha256(given.trim().toUpperCase())) !== (env.STATS_ADMIN_HASH || ADMIN_HASH)) {
+      await tooMany("admin", req, 10);
+      return json(401, { ok: false, error: "Code administrateur incorrect" });
+    }
     const names: string[] = [];
     let cursor: string | undefined;
     do {

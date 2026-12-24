@@ -1,6 +1,7 @@
 import { checkoutEnabled, initCheckout, rateLimited, verifyCheckout, type CheckoutEnv, type CheckoutKV } from "../../../netlify/lib/checkoutCore.ts";
 import type { LicKV, LicRecord } from "../../../netlify/lib/licenseCore.ts";
 import { CORS, json, type Ctx } from "../../_lib.ts";
+import { tooMany } from "../../_limit.ts";
 
 /**
  * Paiement Premium intégré (Checkout Chariow) — Cloudflare Pages Functions :
@@ -31,11 +32,13 @@ export const onRequest = async ({ request, env }: Ctx) => {
     if ((route === "init" || route === "verify") && request.method === "POST") {
       const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       if (route === "init") {
-        // Chaque demande crée une vente Chariow : 8 par heure au plus, par adresse IP et par téléphone
+        // Chaque demande crée une vente Chariow : 8 par heure et par téléphone, 30 par adresse IP
+        // (au marché, beaucoup de clients d'un même opérateur sortent par la même adresse).
         const ip = request.headers.get("CF-Connecting-IP") ?? "inconnue";
-        if ((await rateLimited(kv, `ip:${ip}`, 8)) || (await rateLimited(kv, `dev:${String(b.device ?? "")}`, 8)))
+        if ((await tooMany("pay", request, 30)) || (await rateLimited(kv, `ip:${ip}`, 30)) || (await rateLimited(kv, `dev:${String(b.device ?? "")}`, 8)))
           return json(429, { ok: false, code: "busy", error: "Trop de tentatives de paiement. Réessaie dans une heure ou écris-nous sur WhatsApp." });
       }
+      else if (await tooMany("verify", request, 600)) return json(429, { ok: false, code: "busy", error: "Trop de vérifications. Réessaie dans une heure." });
       const r = route === "init" ? await initCheckout(E, kv, fetch, b) : await verifyCheckout(E, kv, licKv, fetch, b);
       return json(r.status, r.body);
     }

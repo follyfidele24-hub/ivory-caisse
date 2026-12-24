@@ -6,6 +6,7 @@ import "@fontsource-variable/bricolage-grotesque";
 import "./index.css";
 import App from "./App";
 import { setupNativeRuntime } from "./lib/native";
+import { protectStorage } from "./lib/persist";
 import { isMoveTarget, isOldHost } from "./lib/move";
 import { MoveScreen, OldHostBanner } from "./components/Move";
 
@@ -35,4 +36,15 @@ if (!Capacitor.isNativePlatform() && "serviceWorker" in navigator && import.meta
       /* hors-ligne indisponible, l'app reste fonctionnelle */
     });
   });
+}
+
+/* Une caisse existe déjà sur ce téléphone : on protège ses données */
+if (!moving && localStorageHasShop()) void protectStorage();
+
+function localStorageHasShop(): boolean {
+  try {
+    return Boolean(localStorage.getItem("ivorycaisse_v4")?.includes('"launched":true'));
+  } catch {
+    return false;
+  }
 }

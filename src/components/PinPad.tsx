@@ -1,24 +1,37 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Delete, ShieldCheck } from "lucide-react";
 import { Sheet } from "./ui";
 import { useStore } from "../lib/store";
+import { OWNER_GUARD, pinWait, waitLabel } from "../lib/pinGuard";
 
 /** Clavier PIN à 4 chiffres. onComplete renvoie false si le code est refusé (secousse + remise à zéro). */
 export default function PinPad({
   onComplete,
   error,
   compact = false,
+  guard,
 }: {
   onComplete: (pin: string) => boolean | void;
   error?: string | null;
   compact?: boolean;
+  /** Compteur d'essais à surveiller : le clavier se met en pause après trop d'erreurs */
+  guard?: string;
 }) {
   const [entry, setEntry] = useState("");
   const [shake, setShake] = useState(0);
   const [bad, setBad] = useState(false);
 
+  const [wait, setWait] = useState(() => (guard ? pinWait(guard) : 0));
+  useEffect(() => setWait(guard ? pinWait(guard) : 0), [guard, shake]);
+  useEffect(() => {
+    if (!guard || wait <= 0) return;
+    const t = window.setTimeout(() => setWait(pinWait(guard)), 1000);
+    return () => window.clearTimeout(t);
+  }, [guard, wait]);
+
   const press = (k: string) => {
+    if (wait > 0) return;
     if (navigator.vibrate) navigator.vibrate(6);
     if (k === "back") {
       setEntry((e) => e.slice(0, -1));
@@ -64,8 +77,8 @@ export default function PinPad({
           />
         ))}
       </motion.div>
-      <p className={`mb-4 min-h-4 text-center text-xs font-bold ${bad || error ? "text-rose" : "text-transparent"}`}>
-        {error || "Code incorrect, réessaie"}
+      <p className={`mb-4 min-h-4 text-center text-xs font-bold ${bad || error || wait > 0 ? "text-rose" : "text-transparent"}`}>
+        {wait > 0 ? `Trop d'essais. Réessaie dans ${waitLabel(wait)}` : error || "Code incorrect, réessaie"}
       </p>
       <div className="grid w-full grid-cols-3 gap-2.5">
         {keys.map((k, i) =>
@@ -76,8 +89,9 @@ export default function PinPad({
               key={k}
               type="button"
               onClick={() => press(k)}
+              disabled={wait > 0}
               aria-label={k === "back" ? "Effacer" : k}
-              className={`tap btn-press flex ${h} items-center justify-center rounded-3xl border border-line bg-panel font-display text-2xl font-bold transition-colors active:bg-fg/10`}
+              className={`tap btn-press flex ${h} items-center justify-center rounded-3xl border border-line bg-panel font-display text-2xl font-bold transition-colors active:bg-fg/10 disabled:opacity-40`}
             >
               {k === "back" ? <Delete size={22} className="text-muted" /> : k}
             </button>
@@ -114,6 +128,7 @@ export function OwnerPinSheet({
       <p className="mt-3 text-center text-xs font-bold text-muted">PIN du patron</p>
       <PinPad
         compact
+        guard={OWNER_GUARD}
         onComplete={(pin) => {
           if (!checkOwnerPin(pin)) {
             if (isStaff) logDenied(`Mauvais PIN patron tapé (${title.toLowerCase()})`);
