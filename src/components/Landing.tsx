@@ -275,12 +275,12 @@ const FAQ = [
   {
     q: "Et si je perds ou on me vole mon téléphone ?",
     a: cloudReady
-      ? "Avec le Premium, tu choisis un code secret et tu sauvegardes tes données. Sur ton nouveau téléphone, tu entres le même code et tout revient : ventes, dépenses, crédits et stock. Les accès vendeurs se recréent en une minute dans « Mon équipe »."
+      ? "Avec le Premium, tu sauvegardes tes données en ligne et l'app te donne un code secret à garder. Sur ton nouveau téléphone, tu entres ce code et tout revient : ventes, dépenses, crédits et stock. Les accès vendeurs se recréent en une minute dans « Mon équipe »."
       : "Fais une sauvegarde régulière : Réglages, puis « Sauvegarder dans un fichier », et envoie-la sur ton WhatsApp. Sur ton nouveau téléphone, « Restaurer une sauvegarde » et tout revient : ventes, dépenses, crédits et stock. Les accès vendeurs se recréent en une minute dans « Mon équipe ». L'app te rappelle de le faire.",
   },
   {
     q: "Comment je paie l'abonnement ?",
-    a: "Depuis l'application : tu choisis ta formule, tu paies sur la page sécurisée de la boutique Ivory Gestion, puis tu colles la clé reçue par e-mail. À partir de 5 000 F par mois, ou 50 000 F à l'année.",
+    a: "Depuis l'application : tu choisis ta formule et tu paies avec Wave, Orange Money, MTN ou Moov. Le Premium s'active tout seul au retour dans l'app. La clé reçue par e-mail te sert de secours. À partir de 5 000 F par mois, ou 50 000 F à l'année.",
   },
   {
     q: "Que se passe-t-il à la fin de ma licence ?",
