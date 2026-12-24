@@ -1,5 +1,5 @@
-import { checkoutEnabled, initCheckout, rateLimited, verifyCheckout, type CheckoutEnv, type CheckoutKV } from "../../../netlify/lib/checkoutCore.ts";
-import type { LicKV, LicRecord } from "../../../netlify/lib/licenseCore.ts";
+import { checkoutEnabled, initCheckout, verifyCheckout, type CheckoutEnv, type CheckoutKV } from "../../../netlify/lib/checkoutCore.ts";
+import { isDevice, type LicKV, type LicRecord } from "../../../netlify/lib/licenseCore.ts";
 import { CORS, json, type Ctx } from "../../_lib.ts";
 import { tooMany } from "../../_limit.ts";
 
@@ -32,10 +32,9 @@ export const onRequest = async ({ request, env }: Ctx) => {
     if ((route === "init" || route === "verify") && request.method === "POST") {
       const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       if (route === "init") {
-        // Chaque demande crée une vente Chariow : 8 par heure et par téléphone, 30 par adresse IP
-        // (au marché, beaucoup de clients d'un même opérateur sortent par la même adresse).
-        const ip = request.headers.get("CF-Connecting-IP") ?? "inconnue";
-        if ((await tooMany("pay", request, 30)) || (await rateLimited(kv, `ip:${ip}`, 30)) || (await rateLimited(kv, `dev:${String(b.device ?? "")}`, 8)))
+        // Chaque demande crée une vente Chariow : 8 par heure et par téléphone, 100 par adresse IP
+        // (au marché, beaucoup de clients d'un même opérateur sortent par la même adresse). Sans écriture KV.
+        if ((await tooMany("pay", request, 100)) || (isDevice(b.device) && (await tooMany(`pay-${b.device}`, request, 8))))
           return json(429, { ok: false, code: "busy", error: "Trop de tentatives de paiement. Réessaie dans une heure ou écris-nous sur WhatsApp." });
       }
       else if (await tooMany("verify", request, 600)) return json(429, { ok: false, code: "busy", error: "Trop de vérifications. Réessaie dans une heure." });

@@ -63,6 +63,9 @@ describe("la nouvelle adresse n'écrase jamais une vraie caisse", () => {
   test("données d'exemple seulement : accepte", () => {
     expect(targetAccepts(JSON.stringify({ profile: { demo: true }, txns: [sale], debts: [], products: [] }))).toBe(true);
   });
+  test("données d'exemple mais une vraie vente saisie : refuse", () => {
+    expect(targetAccepts(JSON.stringify({ profile: { demo: true }, txns: [sale], debts: [], products: [], journal: [{ action: "sale" }] }))).toBe(false);
+  });
   test("déjà des ventes, crédits ou articles réels : refuse", () => {
     expect(targetAccepts(JSON.stringify({ profile: { demo: false }, txns: [sale], debts: [], products: [] }))).toBe(false);
     expect(targetAccepts(JSON.stringify({ txns: [], debts: [{ id: "d" }], products: [] }))).toBe(false);

@@ -10,7 +10,7 @@ import { OWNER_GUARD, pinWait, RECOVER_GUARD, staffGuard, waitLabel } from "../l
 type Step = { kind: "who" } | { kind: "pin"; who: string | null } | { kind: "recover" };
 
 export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
-  const { profile, staff, rolesOn: rolesOnRaw, login, recoverOwner, resetAll, staffAllowed, shopLink, leaveShop } = useStore();
+  const { profile, staff, rolesOn: rolesOnRaw, login, recoverOwner, resetAll, staffAllowed, shopLink, leaveShop, syncStatus } = useStore();
   /* Téléphone vendeur d'une boutique connectée : un seul accès, le sien */
   const mine = shopLink?.role === "staff" ? (shopLink.member ?? null) : null;
   const rolesOn = rolesOnRaw && !mine;
@@ -129,7 +129,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
               ) : mine ? (
                 <button
                   onClick={() => {
-                    if (window.confirm("PIN oublié ? Ce téléphone va quitter la boutique. Demande ensuite un nouveau code d'invitation à ton patron.")) leaveShop();
+                    if (window.confirm(`PIN oublié ? Ce téléphone va quitter la boutique. Demande ensuite un nouveau code d'invitation à ton patron.${syncStatus.pending ? ` ${syncStatus.pending} envoi(s) en attente : ils partiront quand tu reviendras avec le même prénom.` : ""}`)) leaveShop();
                   }}
                   className="tap text-center text-[11px] font-semibold text-muted underline underline-offset-4"
                 >

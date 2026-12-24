@@ -12,12 +12,14 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { applyRemote, applyStock, compactOutbox, diffState, itemKey, stockTotals, type Item, type SyncSlice } from "./engine";
 import { loadLink, saveLink, type ShopLink } from "./link";
-import { listenItems, watchShop, writeItem, type SyncStatus } from "./shop";
+import { serverItem, listenItems, watchShop, writeItem, type SyncStatus } from "./shop";
 import { shopSyncAllowed } from "../premium";
 
 export interface SyncState {
   outbox: Item[];
   orphans: Item[];
+  /** Refusés par la boutique alors que l'accès est bon : gardés sur le téléphone, jamais effacés en silence */
+  rejected?: Item[];
 }
 
 export interface SyncHost extends SyncSlice {
@@ -59,6 +61,7 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
   const inflight = useRef(new Set<string>());
   const deniedRef = useRef(false);
   const [retryTick, setRetryTick] = useState(0);
+  const [sendTick, setSendTick] = useState(0);
   /** Date de fin du Premium publiée par le patron sur la fiche boutique (undefined = pas publiée) */
   const [shopUntil, setShopUntil] = useState<number | null | undefined>(undefined);
   /** La fiche boutique a été lue au moins une fois */
@@ -124,12 +127,17 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
           const r = applyRemote(pick(s), other, pending, s.sync?.orphans ?? []);
           const pendingStock = outbox.filter((i) => i.kind === "stock" && !knownStock.has(itemKey(i)));
           const products = applyStock(r.state.products, totals, pendingStock);
-          return { ...s, ...r.state, products, sync: { outbox, orphans: r.orphans } };
+          return { ...s, ...r.state, products, sync: { ...s.sync, outbox, orphans: r.orphans } };
         });
       },
       (st) => {
         if (!alive) return;
-        deniedRef.current = Boolean(st.denied);
+        if (st.denied) deniedRef.current = true;
+        else if (st.online && deniedRef.current) {
+          // Accès rendu par le patron : on renvoie tout ce qui attendait
+          deniedRef.current = false;
+          setSendTick((t) => t + 1);
+        }
         setStatus(st);
         // Vendeur suspendu (ou réseau en erreur) : on réessaie, pour reprendre dès la réactivation
         if (st.denied || st.error) window.setTimeout(() => alive && setRetryTick((t) => t + 1), RETRY_MS);
@@ -155,7 +163,7 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
   const outbox = state.sync?.outbox;
   useEffect(() => {
     const l = link;
-    if (!l || !allowed || !outbox?.length) return;
+    if (!l || !allowed || !outbox?.length || deniedRef.current) return;
     for (const item of outbox) {
       const k = sendKey(item);
       if (inflight.current.has(k)) continue;
@@ -165,28 +173,46 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
           inflight.current.delete(k);
           setState((s) => (s.sync ? { ...s, sync: { ...s.sync, outbox: s.sync.outbox.filter((x) => sendKey(x) !== k) } } : s));
         })
-        .catch((e: { code?: string; message?: string }) => {
-          inflight.current.delete(k);
-          const denied = e.code === "permission-denied";
-          if (denied && !deniedRef.current) {
-            // Refus définitif (déjà enregistré, ou action interdite) : on retire l'élément
-            setState((s) => (s.sync ? { ...s, sync: { ...s.sync, outbox: s.sync.outbox.filter((x) => sendKey(x) !== k) } } : s));
-          } else {
-            // Vendeur suspendu ou erreur passagère : l'élément reste, nouvel essai plus tard
-            window.setTimeout(() => setRetryTick((t) => t + 1), RETRY_MS);
+        .catch(async (e: { code?: string; message?: string }) => {
+          const later = () => window.setTimeout(() => setSendTick((t) => t + 1), RETRY_MS);
+          if (e.code !== "permission-denied") {
+            inflight.current.delete(k);
+            return void later();
           }
+          /* Un refus peut vouloir dire « vendeur suspendu » : le serveur doit d'abord nous laisser relire
+             l'élément. Sinon il reste dans la file, et part quand l'accès revient. */
+          let known: Item | null;
+          try {
+            known = await serverItem(l.shopId, item);
+          } catch {
+            inflight.current.delete(k);
+            return void later();
+          }
+          inflight.current.delete(k);
+          setState((s) => {
+            if (!s.sync) return s;
+            const rest = s.sync.outbox.filter((x) => sendKey(x) !== k);
+            // Déjà enregistré, ou modification interdite : la version de la boutique fait foi
+            if (known) {
+              const r = applyRemote(pick(s), known.kind === "stock" ? [] : [known], new Set(rest.map(itemKey)), s.sync.orphans);
+              return { ...s, ...r.state, sync: { ...s.sync, outbox: rest, orphans: r.orphans } };
+            }
+            const kept = s.sync.rejected ?? [];
+            return { ...s, sync: { ...s.sync, outbox: rest, rejected: kept.some((x) => sendKey(x) === k) ? kept : [...kept, item] } };
+          });
         });
     }
     setStatus((s) => ({ ...s, pending: outbox.length }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outbox, link, retryTick, allowed]);
+  }, [outbox, link, retryTick, sendTick, allowed]);
 
   /**
    * Rattache ce téléphone à une boutique.
    * - "upload" : l'état local part dans le cloud (1er appareil du patron) ;
    * - "replace" : l'appelant vient de remettre l'état à zéro ; tout arrive de la boutique.
    */
-  const attach = (l: ShopLink, mode: "upload" | "replace") => {
+  const attach = (l: ShopLink, mode: "upload" | "replace", unsent: Item[] = []) => {
+    deniedRef.current = false;
     linkRef.current = l;
     saveLink(l);
     setLink(l);
@@ -199,7 +225,7 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
         return { ...s, sync: { outbox: items, orphans: [] } };
       });
     } else {
-      setState((s) => ({ ...s, sync: { outbox: [], orphans: [] } }));
+      setState((s) => ({ ...s, sync: { outbox: compactOutbox(unsent), orphans: [] } }));
     }
   };
 
@@ -208,13 +234,14 @@ export function useShopSync<S extends SyncHost>(state: S, setState: Dispatch<Set
     saveLink(null);
     setLink(null);
     inflight.current.clear();
+    deniedRef.current = false;
     setStatus({ online: false, pending: 0 });
     setState((s) => ({ ...s, sync: undefined }));
   };
 
   return {
     link,
-    status: { ...status, pending: outbox?.length ?? 0, paused: Boolean(link) && !allowed, ...(link && !allowed ? { online: false } : {}) },
+    status: { ...status, pending: outbox?.length ?? 0, rejected: state.sync?.rejected?.length ?? 0, paused: Boolean(link) && !allowed, ...(link && !allowed ? { online: false } : {}) },
     shopUntil,
     shopRead,
     localUpdate,

@@ -259,3 +259,15 @@ describe("file d'envoi compacte (boutique en pause)", () => {
     expect(out.map((i) => `${i.kind}~${i.id}${i.del ? "!" : ""}`)).toEqual(["stock~mv-a", "journal~j1", "stock~mv-b", "txn~t1!"]);
   });
 });
+
+describe("contenu reçu malhonnête ou abîmé", () => {
+  const it = (id: string, v: unknown): Item => ({ kind: "txn", id, v, u: 1, by: "x" });
+  test("une ligne ne peut pas en remplacer une autre", () => {
+    const s = { ...base(), txns: [sale("patron", 20000)] };
+    expect(applyRemote(s, [it("faux", sale("patron", 1))], new Set(), []).state.txns).toEqual([sale("patron", 20000)]);
+  });
+  test("une vente sans libellé reste visible", () => {
+    const { note: _n, category: _c, ...bare } = sale("t1", 500);
+    expect(applyRemote(base(), [it("t1", bare)], new Set(), []).state.txns[0]).toMatchObject({ id: "t1", amount: 500, note: "" });
+  });
+});

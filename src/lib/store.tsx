@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { DAY, startOfDay, uid } from "./format";
 import { EMPTY_SLICE, useShopSync, type SyncState } from "./sync/useShopSync";
-import type { ShopLink } from "./sync/link";
-import { connectOwner, createInvite, type Invite, type JoinResult, type SyncStatus } from "./sync/shop";
+import { clearUnsent, stashUnsent, unsentFor, type ShopLink } from "./sync/link";
+import { applyRemote } from "./sync/engine";
+import { connectOwner, createInvite, shopIsEmpty, type Invite, type JoinResult, type SyncStatus } from "./sync/shop";
 import { validStaffName } from "./sync/invite";
 import { laterUntil, shopSyncAllowed, shopUntilFor } from "./premium";
 import { publishShopPremium } from "./sync/shop";
@@ -558,6 +559,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [state]);
 
+  /* Deux onglets (ou l'app installée et le navigateur) : l'un suit ce que l'autre enregistre, au lieu de l'écraser */
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === KEY && e.newValue) setState(load());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
   const setActor = (a: string | null) => {
     setActorRaw(a);
     try {
@@ -1045,7 +1055,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         try {
           const r = await connectOwner(p.shop || "Ma boutique", p.currency ?? "XOF", p.name || OWNER);
           const l: ShopLink = { shopId: r.shopId, uid: r.uid, role: "owner", shopName: r.shopName };
-          if (r.created) {
+          /* Première mise en ligne interrompue : la boutique existe mais elle est vide. On envoie, on n'efface pas. */
+          if (r.created || (await shopIsEmpty(r.shopId))) {
             setState((s) => ({ ...s, journal: log(s, "data", "Boutique mise en ligne") }));
             sync.attach(l, "upload");
           } else {
@@ -1077,8 +1088,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           put((s) => ({
             ...s,
             staff: s.staff.some((x) => x.name === finalName)
-              ? s.staff.map((x) => (x.name === finalName ? { ...x, invite: invite.code, active: true } : x))
-              : [...s.staff, { name: finalName, pin: "", active: true, created: Date.now(), invite: invite.code }],
+              ? s.staff.map((x) => (x.name === finalName ? { ...x, invite: invite.grant, active: true } : x))
+              : [...s.staff, { name: finalName, pin: "", active: true, created: Date.now(), invite: invite.grant }],
             sellers: s.sellers.includes(finalName) ? s.sellers : [...s.sellers, finalName],
             journal: log(s, "team", `Invitation créée pour ${finalName}`),
           }));
@@ -1097,8 +1108,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           staff: [{ name: j.name, pin: "", active: true, created: now, invite: j.invite }],
           sellers: [j.name],
         };
-        setState(base);
-        sync.attach({ shopId: j.shopId, uid: j.uid, role: "staff", member: j.name, shopName: j.shopName, pin }, "replace");
+        /* Ventes mises de côté quand ce prénom avait quitté la boutique : elles reviennent et repartent */
+        const unsent = unsentFor(j.shopId, j.name, j.uid);
+        setState({ ...base, ...applyRemote(base, unsent, new Set(), []).state });
+        sync.attach({ shopId: j.shopId, uid: j.uid, role: "staff", member: j.name, shopName: j.shopName, pin }, "replace", unsent);
+        clearUnsent(j.shopId, j.name);
         /* Elle vient de choisir son PIN : pas de verrou à l'ouverture de la caisse */
         try {
           sessionStorage.setItem(FRESH_KEY, "1");
@@ -1108,6 +1122,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       leaveShop: () => {
         const wasStaff = link?.role === "staff";
+        if (link && wasStaff) {
+          try {
+            stashUnsent(link.shopId, link.member ?? "", [...(state.sync?.outbox ?? []), ...(state.sync?.rejected ?? [])]);
+          } catch {
+            // Mémoire pleine : on ne quitte pas en perdant des ventes
+            window.alert("Mémoire du téléphone pleine : libère de la place d'abord, sinon des ventes pas encore envoyées seraient perdues.");
+            return;
+          }
+        }
         sync.detach();
         void import("./sync/shop").then((m) => m.signOutDevice()).catch(() => undefined);
         if (wasStaff) {

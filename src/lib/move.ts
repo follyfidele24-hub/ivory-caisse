@@ -54,8 +54,10 @@ export function readMove(msg: unknown, origin: string): MoveData | null {
 export function targetAccepts(raw: string | null): boolean {
   if (!raw) return true;
   try {
-    const p = JSON.parse(raw) as { profile?: { demo?: boolean } | null; txns?: unknown[]; debts?: unknown[]; products?: unknown[] };
-    if (p.profile?.demo) return true;
+    const p = JSON.parse(raw) as { profile?: { demo?: boolean } | null; txns?: unknown[]; debts?: unknown[]; products?: unknown[]; journal?: { action?: string }[] };
+    /* Une vraie saisie laisse toujours une ligne au journal, même si les données d'exemple sont encore là */
+    const real = p.journal?.some((j) => ["sale", "expense", "debt", "product", "stock"].includes(j.action ?? ""));
+    if (p.profile?.demo && !real) return true;
     return !(p.txns?.length || p.debts?.length || p.products?.length);
   } catch {
     return false;

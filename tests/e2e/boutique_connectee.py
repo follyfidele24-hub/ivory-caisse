@@ -1,4 +1,4 @@
-import json, sys, time
+import json, sys, time, urllib.request
 from playwright.sync_api import sync_playwright
 URL = "http://127.0.0.1:4175/"
 now = int(time.time() * 1000)
@@ -100,24 +100,38 @@ with sync_playwright() as p:
     check("prix changé par le patron reçu chez Awa", wait_until(lambda: price(sp) == 25000))
     check("le stock d'Awa n'a pas bougé avec le prix", stock(sp, "Jean slim") == 9)
 
-    # F. Le patron suspend Awa : son téléphone est bloqué
+    # F. Awa vend hors ligne, le patron la suspend avant qu'elle retrouve le réseau
+    queue = lambda pg: len((ls(pg).get("sync") or {}).get("outbox", []))
+    owner_jeans = lambda: len([t for t in ls(op)["txns"] if "Jean slim" in t.get("note", "")])
+    before = owner_jeans()
+    sc.set_offline(True); time.sleep(0.5)
+    sell(sp, "Jean slim")
     op.get_by_role("button", name="Caisse").first.click(); time.sleep(0.6)
     op.get_by_label("Ouvrir les réglages").click()
     op.get_by_label("Suspendre Awa").click()
+    time.sleep(1.5); sc.set_offline(False)
     check("téléphone d'Awa bloqué", wait_until(lambda: sp.get_by_test_id("suspended").count() > 0, 20))
     sp.screenshot(path="/tmp/s5_awa_suspendue.png")
+    time.sleep(3)
+    check("suspendue : sa vente hors ligne reste sur son téléphone", queue(sp) > 0 and owner_jeans() == before)
     # G. Le patron réactive Awa : son téléphone reprend tout seul (nouvel essai toutes les 30 s)
     op.get_by_label("Réactiver Awa").click()
     check("Awa réactivée : son téléphone reprend", wait_until(lambda: sp.get_by_test_id("suspended").count() == 0 and sp.get_by_test_id("sync-badge").count() > 0, 75))
 
+    check("réactivée : sa vente arrive chez le patron", wait_until(lambda: owner_jeans() == before + 1 and queue(sp) == 0, 75))
+    check("stock du jean à 8 partout", wait_until(lambda: stock(op, "Jean slim") == 8 and stock(sp, "Jean slim") == 8))
+
     # H. Réinviter le même prénom révoque l'ancien téléphone ; le nouveau téléphone entre
+    sc.set_offline(True); time.sleep(0.5)
+    sell(sp, "Jean slim")
     op.get_by_role("button", name="Inviter un vendeur").click()
     op.get_by_label("Prénom du vendeur").fill("Awa")
     op.get_by_role("button", name="Créer l'invitation").click()
     op.get_by_test_id("invite-code").wait_for(timeout=10000)
     code2 = op.get_by_test_id("invite-code").inner_text().replace("-", "").strip()
+    sc.set_offline(False)
     op.keyboard.press("Escape")
-    check("ancien téléphone d'Awa coupé par la nouvelle invitation", wait_until(lambda: sp.get_by_test_id("suspended").count() > 0, 75))
+    check("ancien téléphone d'Awa coupé par la nouvelle invitation, sa vente hors ligne gardée", wait_until(lambda: sp.get_by_test_id("suspended").count() > 0, 75) and queue(sp) > 0)
     nc = b.new_context(viewport={"width": 390, "height": 844}); np_ = nc.new_page()
     np_.goto(URL + "?rejoindre=" + code2)
     np_.get_by_role("button", name="Rejoindre").click()
@@ -125,7 +139,7 @@ with sync_playwright() as p:
     for _ in range(2):
         for d in "5937": np_.get_by_role("button", name=d, exact=True).click()
         time.sleep(0.5)
-    check("nouveau téléphone d'Awa reçoit la boutique", wait_until(lambda: stock(np_, "Jean slim") == 9, 20))
+    check("nouveau téléphone d'Awa reçoit la boutique", wait_until(lambda: stock(np_, "Jean slim") == 8, 20))
     xc = b.new_context(); xp = xc.new_page()
     xp.goto(URL + "?rejoindre=" + code2)
     xp.get_by_role("button", name="Rejoindre").click()
@@ -136,23 +150,57 @@ with sync_playwright() as p:
     sp.get_by_role("button", name="Quitter la boutique sur ce téléphone").click()
     sp.wait_for_timeout(800)
     op.get_by_role("button", name="Inviter un vendeur").click()
-    op.get_by_label("Prénom du vendeur").fill("Fatou")
+    op.get_by_label("Prénom du vendeur").fill("Awa")
     op.get_by_role("button", name="Créer l'invitation").click()
     op.get_by_test_id("invite-code").wait_for(timeout=10000)
     code3 = op.get_by_test_id("invite-code").inner_text().replace("-", "").strip()
     op.keyboard.press("Escape")
     sp.goto(URL + "?rejoindre=" + code3)
     sp.get_by_role("button", name="Rejoindre").click()
-    check("téléphone qui a quitté peut rejoindre à nouveau", wait_until(lambda: sp.get_by_text("Bienvenue, Fatou").count() > 0, 15))
+    check("téléphone qui a quitté peut rejoindre à nouveau", wait_until(lambda: sp.get_by_text("Bienvenue, Awa").count() > 0, 15))
+
+    for _ in range(2):
+        for d in "7294": sp.get_by_role("button", name=d, exact=True).click()
+        time.sleep(0.5)
+    check("revenue avec le même prénom : la vente mise de côté arrive chez le patron", wait_until(lambda: owner_jeans() == before + 2 and queue(sp) == 0, 30))
+    check("stock du jean à 7 partout", wait_until(lambda: stock(op, "Jean slim") == 7 and stock(sp, "Jean slim") == 7))
+    check("aucune ligne refusée en silence", not any((ls(x).get("sync") or {}).get("rejected") for x in (op, sp)))
+
+    # J. Deux onglets ouverts chez le patron : aucun n'écrase l'autre
+    op2 = oc.new_page(); op2.goto(URL); op2.get_by_label("Nouveau mouvement").wait_for(timeout=10000)
+    n0 = len(ls(op)["txns"])
+    op.goto(URL); op.get_by_label("Nouveau mouvement").wait_for(timeout=10000)
+    sell(op, "Jean slim"); sell(op2, "Jean slim"); time.sleep(1)
+    check("deux onglets : les deux ventes sont gardées", wait_until(lambda: len(ls(op)["txns"]) == n0 + 2))
+    op2.close()
+
+    # K. Première mise en ligne coupée : la boutique existe mais elle est vide. Rien n'est effacé.
+    A = {"Authorization": "Bearer owner"}
+    shop = op.evaluate("JSON.parse(localStorage.getItem('ivorycaisse_shop')).shopId")
+    op.close(); sp.close(); np_.close()
+    api = "http://127.0.0.1:8080/v1/projects/demo-ivory/databases/(default)/documents"
+    while True:
+        docs = json.load(urllib.request.urlopen(urllib.request.Request(f"{api}/shops/{shop}/items?pageSize=300", headers=A))).get("documents", [])
+        if not docs: break
+        for d in docs:
+            urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8080/v1/" + urllib.request.quote(d["name"]), method="DELETE", headers=A))
+    kc = b.new_context(viewport={"width": 390, "height": 844}); kp = kc.new_page()
+    kp.goto(URL); kp.evaluate("s => { localStorage.clear(); localStorage.setItem('ivorycaisse_v4', JSON.stringify(s)); }", owner_state); kp.reload()
+    kp.get_by_label("Ouvrir les réglages").click()
+    kp.get_by_role("button", name="Connecter ma boutique avec Google").click()
+    check("sauvegarde proposée avant de relier", kp.get_by_role("button", name="Sauvegarder d'abord ce téléphone").count() == 1)
+    with kp.expect_popup() as pop:
+        kp.get_by_role("button", name="Continuer").click()
+    g = pop.value; g.wait_for_load_state(); g.get_by_text("fidele@swag.ci").click()
+    check("mise en ligne interrompue : l'historique est gardé et envoyé", wait_until(lambda: kp.evaluate("!!localStorage.getItem('ivorycaisse_shop')") and queue(kp) == 0 and any(t["id"] == "t-avant" for t in ls(kp)["txns"]) and stock(kp, "Jean slim") == 10, 25))
 
     # écriture directe refusée par le serveur
-    denied = sp.evaluate("""async () => {
+    denied = kp.evaluate("""async () => {
       try {
         const r = await fetch('http://127.0.0.1:8080/v1/projects/demo-ivory/databases/(default)/documents/shops', {method:'GET'});
         return r.status;
       } catch (e) { return 'err'; }
     }""")
     check(f"lecture anonyme de la liste des boutiques refusée ({denied})", denied in (403, 401))
-    op.screenshot(path="/tmp/s6_patron_reglages.png", full_page=True)
     b.close()
 sys.exit(0 if ok else 1)

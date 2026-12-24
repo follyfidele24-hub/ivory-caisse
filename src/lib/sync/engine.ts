@@ -136,6 +136,34 @@ export function diffState(prev: SyncSlice, next: SyncSlice, now: number, by: str
 
 /* ---------- documents distants → état ---------- */
 
+const isStr = (x: unknown): x is string => typeof x === "string";
+/** Le contenu doit porter le même identifiant que le document (sinon une vente pourrait en remplacer une autre) et être lisible. */
+export function validRemote(i: Item): boolean {
+  if (i.del) return true;
+  if (!isObj(i.v)) return false;
+  const v = i.v;
+  switch (i.kind) {
+    case "txn":
+      return v.id === i.id && (v.type === "sale" || v.type === "expense") && isNum(v.amount) && isNum(v.ts);
+    case "product":
+      return v.id === i.id && isStr(v.name) && isNum(v.price);
+    case "debt":
+      return v.id === i.id && isStr(v.name) && isNum(v.created);
+    case "journal":
+      return v.id === i.id && isNum(v.ts);
+    case "closure":
+      return v.id === i.id && isNum(v.ts);
+    case "staff":
+      return v.name === i.id;
+    case "dmove": {
+      const m = v.move;
+      return isObj(m) && isNum(m.amount) && isNum(m.ts) && i.id === `${String(v.debtId)}~${String(v.list)}~${String(m.id)}`;
+    }
+    default:
+      return true;
+  }
+}
+
 /**
  * Applique la valeur actuelle des documents reçus.
  * @param pending clés des éléments de ce téléphone pas encore confirmés : sa propre valeur, plus récente, est gardée.
@@ -160,12 +188,16 @@ export function applyRemote(
   for (const i of items) {
     if (!i || typeof i.id !== "string") continue;
     if (pending.has(itemKey(i))) continue;
-    if (!i.del && i.kind !== "stock" && !isObj(i.v)) continue;
+    if (i.kind !== "stock" && !validRemote(i)) continue;
     switch (i.kind) {
       case "txn": {
         txns ??= byIdMap(state.txns);
         if (i.del) txns.delete(i.id);
-        else txns.set(i.id, i.v as Txn);
+        else {
+          // Un libellé manquant ne fait pas disparaître une vente
+          const t = i.v as Txn;
+          txns.set(i.id, isStr(t.note) && isStr(t.category) ? t : { ...t, note: isStr(t.note) ? t.note : "", category: isStr(t.category) ? t.category : "Autre" });
+        }
         break;
       }
       case "product": {
@@ -205,12 +237,12 @@ export function applyRemote(
         break;
       case "journal": {
         const v = i.v as Record<string, unknown>;
-        if (typeof v.id === "string" && isNum(v.ts)) journalAdd.push(v as unknown as JournalEntry);
+        if (typeof v.id === "string" && isNum(v.ts)) journalAdd.push({ ...(v as unknown as JournalEntry), text: isStr(v.text) ? v.text : "", who: isStr(v.who) ? v.who : "" });
         break;
       }
       case "closure": {
         const v = i.v as Record<string, unknown>;
-        if (typeof v.id === "string" && isNum(v.ts)) closureAdd.push(v as unknown as Closure);
+        if (typeof v.id === "string" && isNum(v.ts)) closureAdd.push({ ...(v as unknown as Closure), who: isStr(v.who) ? v.who : "", note: isStr(v.note) ? v.note : "" });
         break;
       }
     }
