@@ -71,7 +71,7 @@ export default async (req: Request) => {
     const rec: Device = {
       first: old?.first ?? now,
       last: now,
-      v: String(b.v ?? "").slice(0, 12),
+      v: /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(b.v)) ? String(b.v) : "",
       plan,
       trial,
       native: Boolean(b.native),

@@ -6,6 +6,7 @@ import { connectOwner, createInvite, type Invite, type JoinResult, type SyncStat
 import { validStaffName } from "./sync/invite";
 import { laterUntil, shopSyncAllowed, shopUntilFor } from "./premium";
 import { publishShopPremium } from "./sync/shop";
+import { guarded, OWNER_GUARD, RECOVER_GUARD, staffGuard } from "./pinGuard";
 
 export type TxnType = "sale" | "expense";
 
@@ -623,6 +624,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       fn();
     };
+    /** Trop de PIN faux : la pause est notée, le patron voit qu'on a insisté */
+    const pinLocked = (target: string) => () => denied(`Trop de PIN faux (${target}) : essais mis en pause`);
     const nameOf = (s: Persisted, pid: string) => s.products.find((p) => p.id === pid)?.name ?? "article";
 
     return {
@@ -647,24 +650,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       login: (target, pin) => {
         if (linkedStaff) {
           /* Téléphone vendeur : seul son propre PIN ouvre la caisse, jamais un accès patron */
-          if (target !== linkedStaff || !link?.pin || pin !== link.pin) return false;
+          if (target !== linkedStaff || !link?.pin) return false;
+          if (!guarded(staffGuard(target), () => pin === link.pin, pinLocked(target))) return false;
           put((s) => ({ ...s, journal: [{ id: uid(), ts: Date.now(), who: target, staff: true, action: "login", text: `Connexion de ${target}` }, ...s.journal] }));
           return true;
         }
         if (target === null) {
-          if (pin !== state.profile?.pin) return false;
+          if (!guarded(OWNER_GUARD, () => pin === state.profile?.pin, pinLocked(OWNER))) return false;
           setActor(null);
           put((s) => ({ ...s, journal: [{ id: uid(), ts: Date.now(), who: OWNER, staff: false, action: "login", text: "Connexion du patron" }, ...s.journal] }));
           return true;
         }
         const st = state.staff.find((x) => x.name === target && x.active);
-        if (!st || st.pin !== pin || !staffAllowed(target)) return false;
+        if (!st || !staffAllowed(target)) return false;
+        if (!guarded(staffGuard(target), () => st.pin === pin, pinLocked(target))) return false;
         setActor(target);
         put((s) => ({ ...s, journal: [{ id: uid(), ts: Date.now(), who: target, staff: true, action: "login", text: `Connexion de ${target}` }, ...s.journal] }));
         return true;
       },
       logout: () => setActor(null),
-      checkOwnerPin: (pin) => ownerOk(pin),
+      checkOwnerPin: (pin) => !linkedStaff && guarded(OWNER_GUARD, () => ownerOk(pin), pinLocked(OWNER)),
       logDenied: (text) => denied(text),
 
       addStaff: (name, pin) => {
@@ -729,7 +734,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const sec = secret.trim().toUpperCase();
         const prof = state.profile;
         if (!prof) return { ok: false, why: "Aucune boutique" };
-        const good = (prof.licenseKey && sec === prof.licenseKey.trim().toUpperCase()) || (prof.recovery && sec === prof.recovery);
+        const good = guarded(
+          RECOVER_GUARD,
+          () => Boolean((prof.licenseKey && sec === prof.licenseKey.trim().toUpperCase()) || (prof.recovery && sec === prof.recovery)),
+          pinLocked("code de secours"),
+        );
         if (!good) return { ok: false, why: "Clé ou code de secours incorrect" };
         if (weakPin(newPin)) return { ok: false, why: "PIN trop simple" };
         if (state.staff.some((x) => x.pin === newPin)) return { ok: false, why: "Ce PIN est déjà utilisé par un vendeur" };

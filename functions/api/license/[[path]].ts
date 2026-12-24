@@ -1,5 +1,6 @@
 import { activate, licEnabled, recheck, type LicEnv, type LicKV, type LicRecord } from "../../../netlify/lib/licenseCore.ts";
 import { CORS, json, type Ctx } from "../../_lib.ts";
+import { tooMany } from "../../_limit.ts";
 
 /**
  * Licences Chariow (Cloudflare) — mêmes routes que la version Netlify :
@@ -17,6 +18,7 @@ export const onRequest = async ({ request, env }: Ctx) => {
   try {
     if (route === "status" && request.method === "GET") return json(200, { enabled: licEnabled(E) });
     if ((route === "activate" || route === "recheck") && request.method === "POST") {
+      if (await tooMany("licence", request, 60)) return json(429, { ok: false, code: "busy", error: "Trop de tentatives. Réessaie dans une heure ou écris-nous sur WhatsApp." });
       const b = (await request.json().catch(() => ({}))) as { key?: unknown; device?: unknown };
       const r = route === "activate" ? await activate(E, kv, fetch, b) : await recheck(E, kv, fetch, b);
       return json(r.status, r.body);

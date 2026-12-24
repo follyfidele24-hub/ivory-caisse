@@ -1,5 +1,15 @@
 # Ivory Caisse — Journal des changements
 
+## 2.13.2 — sécurité
+
+- PIN : après 5 erreurs, le clavier se met en pause (30 s, puis 1, 5 et 15 min). Recharger la page n'y change rien. La tentative est notée au journal.
+- Le fichier de sauvegarde ne contient plus le PIN, le code de secours ni la clé de licence. Les anciens fichiers se restaurent toujours ; un fichier abîmé est refusé avec un message clair.
+- Compteur : du code ne peut plus être glissé par le numéro de version ; essais du code administrateur limités ; code configurable par la variable STATS_ADMIN_HASH.
+- Serveur : demandes limitées par adresse, une seule écriture de statistiques par jour et par téléphone (le quota gratuit sert aussi aux paiements).
+- Politique de sécurité du contenu (CSP) complète et HTTPS imposé.
+- Le navigateur est prié de ne pas effacer les ventes quand le téléphone manque de place.
+- Dépendances mises à jour.
+
 ## 2.13.1 — Déménagement vers ivory-caisse.pages.dev
 
 - **Bannière sur l'ancienne adresse** (ivory-caisse.netlify.app, encore 31 % des visites, paiement coupé) : « Passer à la nouvelle adresse ». Un geste : la nouvelle adresse s'ouvre et reçoit toutes les données du téléphone (ventes, crédits, stock, profil, PIN, essai, licence Premium, code de sauvegarde), puis lance la caisse.

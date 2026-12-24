@@ -10,6 +10,8 @@ export interface Env {
   CHARIOW_API_BASE?: string;
   CHECKOUT_FALLBACK_EMAIL?: string;
   PUBLIC_ORIGIN?: string;
+  /** Empreinte SHA-256 du code administrateur du compteur */
+  STATS_ADMIN_HASH?: string;
 }
 export const CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
